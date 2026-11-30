@@ -118,7 +118,7 @@ export default defineConfig({
           items: [
             { slug: "reference", label: "Overview" },
             { slug: "reference/configuration", label: "Configuration" },
-            { slug: "reference/tools", label: "Tool reference" },
+            { slug: "reference/tools", label: "Tool catalog" },
             { slug: "getting-started/stdio", label: "Build from source" },
             { slug: "reference/contributing", label: "Contributing" },
             { slug: "reference/reporting-issues", label: "Reporting issues and support" },

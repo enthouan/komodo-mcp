@@ -1,24 +1,22 @@
 ---
 import { Icon } from "@astrojs/starlight/components";
-import catalog from "../../../docs/tool-catalog.json";
+import { CATALOG_CATEGORIES, CATALOG_ENTRIES } from "../data/catalog-search.js";
 
 // Prefer short names when choosing examples so each row stays readable on a phone.
-const names = Object.keys(catalog.tools).sort(
-  (a, b) => a.length - b.length || a.localeCompare(b, "en"),
-);
-const groups = [
-  { label: "Stacks", query: "stack" },
-  { label: "Deployments", query: "deployment" },
-  { label: "Servers", query: "server" },
-  { label: "Builds and Builders", query: "build" },
-  { label: "ResourceSyncs", query: "resource_sync" },
-].map((group) => ({ ...group, tools: names.filter((name) => name.includes(group.query)) }));
+const groups = ["stack", "deployment", "server", "build", "resource_sync"].map((id) => {
+  const category = CATALOG_CATEGORIES.find((category) => category.id === id);
+  if (!category) throw new Error(`Unknown preview category: ${id}`);
+  const tools = CATALOG_ENTRIES.filter((entry) => entry.category === id)
+    .map((entry) => entry.name)
+    .sort((a, b) => a.length - b.length || a.localeCompare(b, "en"));
+  return { ...category, tools };
+});
 ---
 
 <figure
   class="catalog-preview not-content"
   data-catalog-preview
-  data-tool-count={names.length}
+  data-tool-count={CATALOG_ENTRIES.length}
   data-preview-category-count={groups.length}
 >
   <div class="catalog-preview__bar" aria-hidden="true">
@@ -29,12 +27,12 @@ const groups = [
     <p>MCP method: <code>tools/list</code></p>
     <p class="catalog-preview__success">
       <Icon name="puzzle" size="1.1rem" />
-      <span>{names.length} tools loaded from the project catalog</span>
+      <span>{CATALOG_ENTRIES.length} tools loaded from the project catalog</span>
     </p>
     <dl>
-      {groups.map(({ label, query, tools }) => (
-        <div data-catalog-preview-row data-category={query}>
-          <dt><a href={`/reference/tools/?q=${query}#built-in-tools`}>{label}</a></dt>
+      {groups.map(({ label, id, tools }) => (
+        <div data-catalog-preview-row data-category={id}>
+          <dt><a href={`/reference/tools/?category=${id}#built-in-tools`}>{label}</a></dt>
           <dd>
             <strong>{tools.length}</strong>{" "}
             {tools.slice(0, 4).join(", ")}{tools.length > 4 && ", …"}

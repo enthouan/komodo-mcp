@@ -1,15 +1,19 @@
 ---
-title: Tool reference
-description: Search the complete built-in Komodo MCP tool registry for local grants, input bounds, output shapes, and mutation behavior.
+title: Tool catalog
+description: Search Komodo MCP tools by name, purpose or input. Filter by category and behavior, then open a tool for its schema, required grants and effects.
 ---
 
 import OperatorGuideIndex from '../../../components/OperatorGuideIndex.astro';
 import RepositorySection from '../../../components/RepositorySection.astro';
 import ToolCatalog from '../../../components/ToolCatalog.astro';
 
-This catalog covers every built-in tool, including its local grants, mutation behavior, input bounds and output shape. Run `tools/list` in your MCP client to see the tools allowed by your instance’s grants and [tool selection](/reference/configuration/#select-individual-tools). Core checks the configured identity’s permissions on each request.
+Search by tool name, what you want to do, or an input such as `page_size`. Choose a category and behavior to narrow the results. Open a tool to see its full input and output schemas, grants and effects.
+
+The catalog covers every built-in tool. Run `tools/list` in your MCP client to see which ones your server exposes under its [tool selection and grants](/reference/configuration/#select-individual-tools). Core checks your account’s permissions on each call.
 
 ## Built-in tools
+
+**Read only** includes previews that leave Core unchanged. **Writes data** includes changes and actions such as deploying a Stack or sending a test alert. Choose **Potentially destructive** to see the writes marked with the server’s destructive hint.
 
 <ToolCatalog />
 

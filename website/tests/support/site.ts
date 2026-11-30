@@ -56,7 +56,7 @@ export const PRIMARY_NAVIGATION = [
   ["FAQ", "/guides/faq/"],
   ["Overview", "/reference/"],
   ["Configuration", "/reference/configuration/"],
-  ["Tool reference", "/reference/tools/"],
+  ["Tool catalog", "/reference/tools/"],
   ["Contributing", "/reference/contributing/"],
   ["Reporting issues and support", "/reference/reporting-issues/"],
   ["Repository maintenance", "/docs/maintenance/"],

@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
+import { CATALOG_CATEGORIES, CATALOG_ENTRIES } from "../../src/data/catalog-search.js";
 import { CLIENT_SETUPS, EXECUTABLE_PLACEHOLDER, VERIFY_PROMPT } from "../../src/data/clients.js";
 import { CAPABILITY_VARIABLES, CONFIGURATION_VARIABLES } from "../../src/data/configuration.js";
 import { checkPagesPublication, INSTALLATION_RELEASE_TAG } from "../../src/data/publication.js";
@@ -31,6 +32,18 @@ async function websiteSources() {
 
 const TOOL_PREFIX =
   /^(?:list|get|preview|apply|deploy|start|stop|restart|run|cancel|wait|reconcile|stack|fleet|export|find|review|refresh|observe|diagnose|execute|test|clone|pull)_[a-z_]+$/;
+
+it("classifies each registered tool once and preserves its declared behavior", () => {
+  expect(CATALOG_ENTRIES.map(({ name }) => name).sort()).toEqual(Object.keys(TOOL_CATALOG.tools).sort());
+  const usedCategories = new Set(CATALOG_ENTRIES.map(({ category }) => category));
+  expect([...usedCategories].sort()).toEqual(CATALOG_CATEGORIES.map(({ id }) => id).sort());
+  for (const { name, behavior } of CATALOG_ENTRIES) {
+    const { readOnlyHint, destructiveHint } = TOOL_CATALOG.tools[name]!.annotations;
+    const expected = readOnlyHint ? "read" : destructiveHint ? "destructive" : "write";
+    expect(behavior, name).toBe(expected);
+  }
+  expect(CATALOG_ENTRIES.find(({ name }) => name === "fleet_health")?.category).toBe("fleet");
+});
 
 describe("configuration accuracy", () => {
   it("documents exactly the variables in .env.example and src/config.rs", async () => {

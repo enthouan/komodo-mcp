@@ -5,29 +5,68 @@ test("homepage categories open the filtered catalog and its registered tool sche
   await gotoLoaded(page, "/");
   const preview = page.locator("[data-catalog-preview]");
   const categories = ["stack", "deployment", "server", "build", "resource_sync"];
-  const names = Object.keys(TOOL_CATALOG.tools);
-  await expect(preview).toContainText(`${names.length} tools`);
+  await expect(preview).toContainText(`${Object.keys(TOOL_CATALOG.tools).length} tools`);
   await expect(preview.locator("[data-catalog-preview-row]")).toHaveCount(categories.length);
-  for (const query of categories) {
-    const row = preview.locator(`[data-category="${query}"]`);
-    const count = names.filter((name) => name.includes(query)).length;
-    await expect(row.locator("dd strong")).toHaveText(String(count));
-    await expect(row.getByRole("link")).toHaveAttribute("href", `/reference/tools/?q=${query}#built-in-tools`);
+  for (const category of categories) {
+    const row = preview.locator(`[data-category="${category}"]`);
+    await expect(row.getByRole("link")).toHaveAttribute("href", `/reference/tools/?category=${category}#built-in-tools`);
   }
 
+  const stackCount = Number(await preview.locator('[data-category="stack"] dd strong').innerText());
   await preview.getByRole("link", { name: "Stacks", exact: true }).click();
   const catalog = page.locator("[data-tool-catalog]");
-  const filter = catalog.getByRole("searchbox", { name: "Filter by tool name" });
-  await expect(filter).toHaveValue("stack");
-  const stacks = names.filter((name) => name.includes("stack"));
-  await expect(catalog.getByRole("status")).toHaveText(`${stacks.length} tools`);
-  expect((await catalog.getByRole("link").allTextContents()).sort()).toEqual(stacks.sort());
-  await filter.fill("STACK DIAGNOSE");
-  await expect(catalog.getByRole("status")).toHaveText("1 tool");
+  await expect(catalog.getByRole("combobox", { name: "Category" })).toHaveValue("stack");
+  const toolLinks = catalog.locator("[data-tool-card]").getByRole("link");
+  await expect(toolLinks).toHaveCount(stackCount);
+  await expect(catalog.getByRole("status")).toContainText(`${stackCount} of ${Object.keys(TOOL_CATALOG.tools).length}`);
+
+  await catalog.getByRole("searchbox", { name: "Search tools" }).fill("STACK DIAGNOSE");
   await catalog.getByRole("link", { name: "stack_diagnose", exact: true }).click();
   await expect(page).toHaveURL(/\/reference\/tools\/stack_diagnose\/$/);
   await page.getByText("Show input JSON Schema", { exact: true }).click();
   await expect(page.locator('pre[aria-label="Input JSON Schema"]')).toBeVisible();
+});
+
+test("search combines tool purpose and nested inputs with category and behavior", async ({ page }) => {
+  await gotoLoaded(page, "/reference/tools/?q=source+gaps");
+  const catalog = page.locator("[data-tool-catalog]");
+  const search = catalog.getByRole("searchbox", { name: "Search tools" });
+  const category = catalog.getByRole("combobox", { name: "Category" });
+  const behavior = catalog.getByRole("combobox", { name: "Behavior" });
+  const result = (name: string) => catalog.getByRole("link", { name, exact: true });
+  await expect(search).toHaveValue("source gaps");
+  await expect(result("stack_diagnose")).toBeVisible();
+  await expect(result("get_variable")).toBeHidden();
+
+  // ignore_services is nested inside StackPatch and absent from the apply tool's name and description.
+  await search.fill("ignore_services");
+  await category.selectOption("stack");
+  await behavior.selectOption("write");
+  await expect(result("apply_stack_create")).toBeVisible();
+  await expect(result("preview_stack_create")).toBeHidden();
+  await expect(result("apply_stack_update")).toBeVisible();
+  await expect(result("deploy_stack")).toBeHidden();
+  await page.reload();
+  await expect(search).toHaveValue("ignore_services");
+  await expect(category).toHaveValue("stack");
+  await expect(behavior).toHaveValue("write");
+  await expect(result("apply_stack_create")).toBeVisible();
+
+  await category.selectOption("build");
+  await expect(catalog.getByText(/no tools match/i)).toBeVisible();
+  await expect(catalog.locator("[data-tool-card]").getByRole("link")).toHaveCount(0);
+  await catalog.getByRole("button", { name: "Reset" }).click();
+  await expect(search).toHaveValue("");
+  await expect(catalog.locator("[data-tool-card]").getByRole("link")).toHaveCount(Object.keys(TOOL_CATALOG.tools).length);
+  await expect(page).toHaveURL((url) => !["q", "category", "behavior"].some((key) => url.searchParams.has(key)));
+
+  await behavior.selectOption("destructive");
+  await expect(result("apply_tag_delete")).toBeVisible();
+  await expect(result("apply_tag_create")).toBeHidden();
+  await expect(result("preview_tag_delete")).toBeHidden();
+  await behavior.selectOption("read");
+  await expect(result("preview_tag_delete")).toBeVisible();
+  await expect(result("apply_tag_delete")).toBeHidden();
 });
 
 test("keyboard search finds tool references and repository guides", async ({ page }) => {
@@ -149,6 +188,17 @@ test.describe("reduced motion", () => {
 
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
+
+  test("the catalog links every registered tool without JavaScript", async ({ page }) => {
+    await page.goto("/reference/tools/");
+    const catalog = page.locator("[data-tool-catalog]");
+    await expect(catalog.getByRole("searchbox")).toHaveCount(0);
+    const links = catalog.locator("[data-tool-card]").getByRole("link");
+    const hrefs = await links.evaluateAll((anchors) => anchors.map((anchor) => anchor.getAttribute("href")).sort());
+    expect(hrefs).toEqual(Object.keys(TOOL_CATALOG.tools).map((name) => `/reference/tools/${name}/`).sort());
+    await catalog.getByRole("link", { name: "fleet_health", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "fleet_health", level: 1 })).toBeVisible();
+  });
 
   test("client setup shows every recipe", async ({ page }) => {
     await page.goto("/getting-started/clients/");

@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
+import { CATALOG_ENTRIES } from "../../src/data/catalog-search.js";
 import { DISCLAIMER } from "../../src/data/publication.js";
 import { LICENSE_URL, REPOSITORY_URL } from "../../src/data/repository.js";
 import { standaloneSchema, toolPageId } from "../../src/data/tool-catalog.js";
@@ -49,6 +50,20 @@ it("publishes every registered tool with its grants, effect hints and complete s
       expect(JSON.parse(textContent(block)), name).toEqual(standaloneSchema(TOOL_CATALOG, key));
     }
     if (name === "execute_terminal") expect(text).toContain("omits outputSchema in discovery");
+  }
+});
+
+it("previews the actual category counts and tools on the homepage", async () => {
+  const rows = elements((await readRoute("/")).document, (el) => attribute(el, "data-catalog-preview-row") !== undefined);
+  expect(rows).toHaveLength(5);
+  for (const row of rows) {
+    const category = required(attribute(row, "data-category"), "preview category");
+    const names = CATALOG_ENTRIES.filter((tool) => tool.category === category).map((tool) => tool.name);
+    const count = required(elements(row, (el) => el.tagName === "strong")[0], category);
+    expect(normalizedText(count)).toBe(String(names.length));
+    const samples = normalizedText(required(elements(row, (el) => el.tagName === "dd")[0], category)).match(/\b[a-z]+(?:_[a-z]+)+\b/g);
+    expect(samples).toHaveLength(Math.min(4, names.length));
+    for (const name of samples ?? []) expect(names).toContain(name);
   }
 });
 
