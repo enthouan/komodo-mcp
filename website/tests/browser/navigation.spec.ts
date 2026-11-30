@@ -1,6 +1,6 @@
 import { CLIENT_SETUPS } from "../../src/data/clients.js";
 import { REPOSITORY_URL } from "../../src/data/repository.js";
-import { HERO_TITLE, PRIMARY_NAVIGATION, RESPONSIVE_VIEWPORTS } from "../support/site.js";
+import { HERO_TITLE, PRIMARY_NAVIGATION, RESPONSIVE_VIEWPORTS, TOOL_CATALOG } from "../support/site.js";
 import { assertNoPageOverflow, expect, getClientPickerGrid, gotoLoaded, monitorBrowserProblems, test } from "./support.js";
 
 test("homepage presents the Komodo hero, actions, and independence statement", async ({ page }) => {
@@ -44,11 +44,15 @@ test("homepage moves from the first read through client setup and workflows to t
   await expect(grids.nth(2).locator(".card")).toContainText([
     "fleet_health", "stack_diagnose", "deploy_stack", "review_resource_sync_pending",
   ]);
-  const guideLinks = await grids.last().locator("a.guide-link").evaluateAll(
-    (links) => links.map((link) => link.getAttribute("href")),
-  );
-  expect(guideLinks).toEqual([
-    "/reference/tools/", "/docs/stable-support/", "/docs/upgrade-v1/", "/guides/troubleshooting/",
+  const features = grids.first().locator(":scope > .card");
+  const toolCount = Object.keys(TOOL_CATALOG.tools).length;
+  const catalogLink = features.first().locator(".body > a:last-child, .body > p:last-child > a:only-child");
+  await expect(catalogLink).toHaveAccessibleName(`See all ${toolCount} tools`);
+  await expect(catalogLink).toHaveAttribute("href", "/reference/tools/");
+  await expect(features.getByRole("link")).toHaveCount(1);
+  await expect(features).toContainText([
+    /tool definitions/i, /native stdio.*authenticated Streamable HTTP/i,
+    /KOMODO_API_KEY.*KOMODO_API_SECRET.*bearer/i, /operations.*Execute permission/i,
   ]);
 
   const picker = getClientPickerGrid(page);

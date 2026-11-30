@@ -62,12 +62,14 @@ export const VERIFY_EXAMPLE = `{
   "next_page": 1
 }`;
 
-const READ_ONLY_GRANTS = [
-  "KOMODO_ALLOW_OPERATE",
-  "KOMODO_ALLOW_CONFIGURATION_EDIT",
-  "KOMODO_ALLOW_PRUNE",
-  "KOMODO_ALLOW_TERMINAL",
-] as const;
+const STARTER_ENV = {
+  KOMODO_TRANSPORT: "stdio",
+  KOMODO_ENABLED_TOOLS: "list_stacks,get_stack,stack_diagnose",
+  KOMODO_ALLOW_OPERATE: "false",
+  KOMODO_ALLOW_CONFIGURATION_EDIT: "false",
+  KOMODO_ALLOW_PRUNE: "false",
+  KOMODO_ALLOW_TERMINAL: "false",
+} as const;
 
 const REVIEWED = "2026-11-16";
 
@@ -75,10 +77,6 @@ function jsonEnvironment(values: Record<string, string>, indent: string) {
   return Object.entries(values)
     .map(([name, value]) => `${indent}"${name}": "${value}"`)
     .join(",\n");
-}
-
-function readOnlyGrants(): Record<string, string> {
-  return Object.fromEntries(READ_ONLY_GRANTS.map((name) => [name, "false"]));
 }
 
 export const CLIENT_SETUPS = [
@@ -96,7 +94,7 @@ command = "${EXECUTABLE_PLACEHOLDER}"
 env_vars = ["KOMODO_ADDRESS", "KOMODO_API_KEY", "KOMODO_API_SECRET"]
 
 [mcp_servers.komodo.env]
-${READ_ONLY_GRANTS.map((name) => `${name} = "false"`).join("\n")}`,
+${Object.entries(STARTER_ENV).map(([name, value]) => `${name} = "${value}"`).join("\n")}`,
     reload:
       "Start a new Codex session from the shell that exported the Core variables, then run codex mcp list or /mcp to confirm that komodo is listed.",
     secretNote:
@@ -127,7 +125,7 @@ ${jsonEnvironment(
     KOMODO_ADDRESS: "${KOMODO_ADDRESS}",
     KOMODO_API_KEY: "${KOMODO_API_KEY}",
     KOMODO_API_SECRET: "${KOMODO_API_SECRET}",
-    ...readOnlyGrants(),
+    ...STARTER_ENV,
   },
   "        ",
 )}
@@ -164,7 +162,7 @@ ${jsonEnvironment(
     KOMODO_ADDRESS: "https://komodo.example.test",
     KOMODO_API_KEY: "replace-in-this-user-local-file",
     KOMODO_API_SECRET: "replace-in-this-user-local-file",
-    ...readOnlyGrants(),
+    ...STARTER_ENV,
   },
   "        ",
 )}
@@ -202,7 +200,7 @@ ${jsonEnvironment(
     KOMODO_ADDRESS: "${KOMODO_ADDRESS}",
     KOMODO_API_KEY: "${KOMODO_API_KEY}",
     KOMODO_API_SECRET: "${KOMODO_API_SECRET}",
-    ...readOnlyGrants(),
+    ...STARTER_ENV,
   },
   "        ",
 )}
@@ -241,7 +239,7 @@ ${jsonEnvironment(
     KOMODO_ADDRESS: "{env:KOMODO_ADDRESS}",
     KOMODO_API_KEY: "{env:KOMODO_API_KEY}",
     KOMODO_API_SECRET: "{env:KOMODO_API_SECRET}",
-    ...readOnlyGrants(),
+    ...STARTER_ENV,
   },
   "          ",
 )}

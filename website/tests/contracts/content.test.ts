@@ -116,10 +116,12 @@ describe("installation and client accuracy", () => {
     expect(await repo(".github/workflows/ci.yml")).toContain("cargo build --locked --release --bin komodo-mcp");
   });
 
-  it("keeps every client recipe on stdio with read-only grants and no literal credentials", () => {
+  it("keeps every client recipe on stdio with the three starter tools, read-only grants and no literal credentials", () => {
     expect(CLIENT_SETUPS.map(({ key }) => key)).toEqual(["codex", "claude-code", "claude-desktop", "vscode", "opencode"]);
     for (const client of CLIENT_SETUPS) {
       expect(client.code, client.key).toContain(EXECUTABLE_PLACEHOLDER);
+      expect(client.code, client.key).toMatch(/KOMODO_TRANSPORT"?\s*[:=]\s*"stdio"/);
+      expect(client.code, client.key).toMatch(/KOMODO_ENABLED_TOOLS"?\s*[:=]\s*"list_stacks,get_stack,stack_diagnose"/);
       for (const { name } of CAPABILITY_VARIABLES) {
         expect(client.code, `${client.key} ${name}`).toMatch(new RegExp(`${name}"?\\s*[:=]\\s*"false"`));
       }

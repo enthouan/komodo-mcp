@@ -70,7 +70,8 @@ Check the instance’s [tool selection](/reference/configuration/#select-individ
 | --- | --- |
 | `timeout (GetVersion)` at startup | Core did not answer within the connection timeout (5 s) or the 15-second request deadline. Check Core health and network latency, then reconnect. |
 | A read tool returns `kind: timeout` | Safe to retry the read. Multi-read lookups can take longer because each read has its own deadline. |
-| An operation or apply timed out or its reply was lost | **Do not repeat it automatically.** The change may have happened. If you have an update ID, call `wait_for_update`; otherwise call `reconcile_operation` with the same target, scope, and action. Then verify the workload independently. |
+| A workload operation timed out or its reply was lost | **Do not repeat it automatically.** If you have an update ID, call `wait_for_update`. For a lost operation receipt, use `reconcile_operation` with the same target, scope, action and time window. Then verify the workload’s health. |
+| A configuration apply timed out | Read the affected resource again and compare its saved state with the change you requested before deciding whether to prepare a new preview. |
 | `wait_for_update` returns incomplete | Observation ended within its budget; that does not mean the operation failed. Call it again with the same ID, even from a new session. |
 
 ## Still stuck?

@@ -12,7 +12,7 @@ Each recipe launches the executable over stdio and supplies the Core connection 
   Each recipe's syntax was compared with the client's own documentation on the date shown. That is configuration review, not evidence of a successful connection, tool discovery, or Core read in that client. Recorded connection evidence is listed under [Compatibility](/getting-started/compatibility/).
 </Aside>
 
-The recipes set all four optional grants to `"false"`, so the server stays read-only even if the launching environment enables a grant. Change a grant only deliberately, and restart the server afterward. See [Configuration](/reference/configuration/#local-capabilities-and-core-permissions).
+Like the install guide, each recipe uses stdio, selects `list_stacks`, `get_stack` and `stack_diagnose`, and turns off all four optional grants. If your launching environment sets `KOMODO_DISABLED_TOOLS`, check that its list excludes these three tools. Restart the server and reconnect your client after changing [tool selection](/reference/configuration/#select-individual-tools).
 
 ## Client recipes
 

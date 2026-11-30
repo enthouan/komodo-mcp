@@ -25,7 +25,6 @@ lastUpdated: false
 ---
 
 import { Aside, Card, CardGrid, LinkButton, LinkCard, Steps } from '@astrojs/starlight/components';
-import GuideLinkCard from '../../components/GuideLinkCard.astro';
 import ToolCatalogPreview from '../../components/ToolCatalogPreview.astro';
 import { CLIENT_SETUPS } from '../../data/clients.js';
 import catalog from '../../../../docs/tool-catalog.json';
@@ -38,15 +37,17 @@ export const toolCount = Object.keys(catalog.tools).length;
 
 <CardGrid>
   <Card title={`${toolCount} catalog-backed tools`} icon="puzzle">
-    Look up a Stack, inspect its latest rollout, or review pending ResourceSync changes. The [tool catalog](/reference/tools/) gives you the inputs, results and permissions for each call. Your client discovers the tools enabled on your instance.
+    Explore tools for Stacks, Servers, Deployments, Builds and ResourceSyncs. Each entry comes from the server’s tool definitions and explains what to pass, what comes back and which grants you need.
+
+    <a href="/reference/tools/">See all {toolCount} tools</a>
   </Card>
 
   <Card title="Two ways to connect" icon="laptop">
-    With [native stdio](/getting-started/#native-stdio), your client launches the executable on your machine. For a persistent endpoint, [Docker Compose](/getting-started/#docker-compose) serves authenticated Streamable HTTP on a loopback port by default.
+    With native stdio, your MCP client launches a local process. For a persistent endpoint, run Docker Compose with authenticated Streamable HTTP. The default Compose setup publishes the service on loopback.
   </Card>
 
-  <Card title="One Core account per server" icon="padlock">
-    With stdio, your client passes a dedicated Core key and secret to the server process. With HTTP, the service holds the Core credentials and each client sends its own bearer token. All calls use the permissions of that Core account.
+  <Card title="Keep Core credentials out of prompts" icon="padlock">
+    The server reads `KOMODO_API_KEY` and `KOMODO_API_SECRET` from its environment. Every call uses that Core account’s permissions. HTTP clients send a separate bearer token to the MCP server.
   </Card>
 
   <Card title="Read-only by default" icon="approve-check-circle">
@@ -56,7 +57,7 @@ export const toolCount = Object.keys(catalog.tools).length;
 
 ## Start by listing your stacks
 
-Once you’ve [connected to Core](/getting-started/), ask your client to find a Stack you recognize. The first read uses your account’s permissions and returns the ID you can use to investigate a rollout.
+Connect your MCP client to Komodo MCP over [native stdio](/getting-started/#native-stdio) or [authenticated HTTP with Docker Compose](/getting-started/#docker-compose). Ask it to find a Stack you recognize, then use the returned ID to investigate that Stack’s rollout.
 
 ```text wrap title="Ask your MCP client"
 List the stacks I can access in Komodo and show their current status.
@@ -73,13 +74,15 @@ Use list_stacks and do not change anything.
 
 ## Pick your MCP client
 
-Start with a [scoped Core account and API key](/getting-started/komodo-credentials/), then open the recipe for your client. Each recipe shows how to launch the native executable over stdio. The [compatibility evidence](/getting-started/compatibility/) records which connections and reads have been exercised.
+Each recipe shows how to launch the native executable over stdio. The [compatibility evidence](/getting-started/compatibility/) records which client configurations were reviewed and which connections and reads were tested.
+
+First time connecting? [Prepare a scoped Core account and API key](/getting-started/komodo-credentials/) before configuring your client.
 
 <CardGrid>
   {CLIENT_SETUPS.map(({ key, label, icon, configTitle }) => (
     <LinkCard title={label} description={`Configure native stdio in ${configTitle}.`} href={`/getting-started/clients/#${key}`} data-client-icon={icon} />
   ))}
-  <LinkCard title="All compatibility evidence" description="See which configurations have been reviewed and which clients have connected to Core." href="/getting-started/compatibility/" data-client-icon="evidence" />
+  <LinkCard title="All compatibility evidence" description="See which client configurations were reviewed and which setups completed discovery and a read." href="/getting-started/compatibility/" data-client-icon="evidence" />
 </CardGrid>
 
 For a client that connects to a URL, follow the [authenticated HTTP setup](/getting-started/#docker-compose). The [client setup guide](/getting-started/clients/) covers configuration files and version-specific instructions.
@@ -112,7 +115,7 @@ To try these workflows after the three-tool setup, add the tools shown below to 
   </Card>
 
   <Card title="Review pending ResourceSync changes" icon="code-branch">
-    Read a sync’s cached changes and review the resources you select. The review shows proposed creates, updates and deletions and leaves them unapplied.
+    Inspect a sync’s cached changes to see which resources it would create, update or delete. You can review a selection without applying it.
 
     `get_resource_sync_pending → review_resource_sync_pending`
   </Card>
@@ -136,22 +139,27 @@ Search by tool name to find its input and output schemas, required grants and ef
 
 Use Komodo MCP to inspect your fleet, trace a failed rollout or carry out a reviewed operation from your MCP client. Use Komodo Core directly to set up the instance, create API keys and decide which resources an account can access.
 
-See [Security & Data](/guides/security/) for what your client receives, [Configuration](/reference/configuration/) for server settings, or the [FAQ](/guides/faq/) for hosting and permission questions.
+Check the [stable support policy](/docs/stable-support/) for tested platforms, Core versions and transports. When you change a binary or image pin, follow the [upgrade and rollback guide](/docs/upgrade-v1/).
 
 <CardGrid>
-  <GuideLinkCard icon="puzzle" title="Tool catalog" href="/reference/tools/" action="Look up a tool">
-    Use `fleet_health` to find a workload that needs attention. For a failed Stack, `stack_diagnose` brings together its history, alerts and recent logs. Each catalog entry lists inputs, results, required grants and whether the tool makes changes.
-  </GuideLinkCard>
-
-  <GuideLinkCard icon="approve-check-circle" title="Stable support policy" href="/docs/stable-support/" action="Check your setup">
-    Live tests on Linux x86-64 cover native stdio and authenticated HTTP with Core and Periphery 2.3.2. Look up your platform and MCP client to see whether the evidence comes from a live connection, a test fixture or a configuration review.
-  </GuideLinkCard>
-
-  <GuideLinkCard icon="code-branch" title="Upgrade and rollback" href="/docs/upgrade-v1/" action="Follow the upgrade guide">
-    Keep your working native executable or record the current Compose image digest before you upgrade. After restarting, check that your client discovers the same tools and can read a familiar Stack. Repeat those checks if you restore the previous version.
-  </GuideLinkCard>
-
-  <GuideLinkCard icon="magnifier" title="Troubleshooting" href="/guides/troubleshooting/" action="Find your symptom">
-    A `401` from `/mcp` points to the bearer token your HTTP client sends. If `list_stacks` succeeds but returns an empty list, check the Core account’s Read permission on a Stack you expect to see.
-  </GuideLinkCard>
+  <LinkCard
+    title="Security & Data"
+    description="See where Core credentials are stored, what Stack and log data reaches your client, and which permissions allow changes."
+    href="/guides/security/"
+  />
+  <LinkCard
+    title="Configuration"
+    description="Look up environment variables, choose which tools your client discovers and configure access to the HTTP endpoint."
+    href="/reference/configuration/"
+  />
+  <LinkCard
+    title="Troubleshooting"
+    description="Diagnose connection failures, rejected bearer tokens, missing Stacks and operations that time out."
+    href="/guides/troubleshooting/"
+  />
+  <LinkCard
+    title="FAQ"
+    description="Find answers about hosting, supported Core versions and why your MCP client might see fewer resources than the Komodo UI."
+    href="/guides/faq/"
+  />
 </CardGrid>

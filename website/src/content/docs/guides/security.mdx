@@ -17,7 +17,7 @@ Cloudflare Pages hosts this documentation. When you use an MCP tool, your client
 ## Core data
 
 - Tool results contain Core data visible to the identity: names, IDs, states, targets, bounded history, and redacted log tails. That data passes through your MCP client and its configured model provider. Choose a client and identity accordingly.
-- Raw configuration, environment blocks, Compose content, stored files, upstream error bodies, variable secret values, and authentication payloads are not returned. Logs and diagnosis are size-bounded and redacted.
+- Structured resource results omit raw configuration, environment blocks, Compose files, upstream error bodies and secret values. Log tails and terminal output are bounded and filtered, but a workload can print sensitive text the filter does not recognize. Review that output before sharing it.
 - Lists only show what the identity may read. A missing resource and an invisible one look the same, and inaccessible candidates are never revealed.
 
 ## Two independent gates for every change
@@ -40,7 +40,7 @@ Cloudflare Pages hosts this documentation. When you use an MCP tool, your client
   </tbody>
 </table>
 
-Both must allow an action. Grants never add Core permissions, and Core permissions never enable a disabled tool. Your client's approval step is a third, human gate: review the exact target and arguments before approving any tool that is not read-only.
+Both must allow an action. A local grant cannot add a Core permission. To review each change yourself, configure your MCP client to ask before calling a write or execution tool. Check the target and arguments when it prompts you.
 
 ## Transport
 
@@ -48,12 +48,12 @@ With stdio, the MCP client launches a private child process. In HTTP mode, each 
 
 ## Operations and uncertainty
 
-Execution tools are annotated as mutating and non-idempotent, and every change, whether an operation, configuration apply, deletion, prune, or terminal command, is submitted once. A timeout or lost reply means the outcome is uncertain, not that it failed:
+If a call times out after submitting a change, Core may already have acted on it. Repeating a deployment, prune or terminal command can repeat its effects.
 
 1. Do not repeat the call automatically.
 2. Observe a known update ID with `wait_for_update` (or `wait_for_resource_sync_update`).
-3. Without an ID, use `reconcile_operation`, which lists possible matches with unconfirmed attribution.
-4. Verify the workload independently, for example with `stack_diagnose`.
+3. For a lost workload-operation receipt, `reconcile_operation` can find possible matches using the target, scope, action and time window.
+4. Check the result directly. For a workload, inspect its health with `stack_diagnose`. For a configuration change, read back the affected resource.
 
 <Aside type="caution" title="Trusted grants">
   Configuration editing can set commands, mounts, environment, and other executable settings. Actions and Procedures can run with Core administrator authority. Enable those grants only for identities and clients you trust with that authority.
