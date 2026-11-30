@@ -19,7 +19,9 @@ Choose [native stdio](#native-stdio) if your client can launch a process on this
 
 ## Native stdio
 
-Use 64-bit Linux or macOS 15 or later on the machine that launches your MCP client. For releases starting with v1.0.0, [verify the signed native provenance and SBOM](/docs/stable-verification/#verify-a-native-download) before extracting the archive.
+Use 64-bit Linux or macOS 15 or later on the machine that launches your MCP client. On Linux, install your distribution’s CA certificates. The executable loads them at startup, even for an HTTP connection to Core. If your Core uses a private CA, see the [Linux trust configuration](/docs/distribution/).
+
+For releases starting with v1.0.0, [verify the signed native provenance and SBOM](/docs/stable-verification/#verify-a-native-download) before extracting the archive.
 
 {previewCandidate ? <CandidateDownload kind="native" /> : <>
   <p>Download the archive for the client host and <a href={CHECKSUMS_URL}>SHA256SUMS</a> from the same release into a new directory.</p>
