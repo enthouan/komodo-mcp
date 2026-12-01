@@ -43,7 +43,7 @@ export const toolCount = Object.keys(catalog.tools).length;
   </Card>
 
   <Card title="Two ways to connect" icon="laptop">
-    With native stdio, your MCP client launches a local process. For a persistent endpoint, run Docker Compose with authenticated Streamable HTTP. The default Compose setup publishes the service on loopback.
+    With Docker stdio, your client starts a container for the session. For a persistent endpoint, run the same image with Docker Compose and authenticated Streamable HTTP. Compose publishes the service on loopback by default.
   </Card>
 
   <Card title="Keep Core credentials out of prompts" icon="padlock">
@@ -57,7 +57,7 @@ export const toolCount = Object.keys(catalog.tools).length;
 
 ## Start by listing your stacks
 
-Connect your MCP client to Komodo MCP over [native stdio](/getting-started/#native-stdio) or [authenticated HTTP with Docker Compose](/getting-started/#docker-compose). Ask it to find a Stack you recognize, then use the returned ID to investigate that Stack’s rollout.
+Connect your MCP client to Komodo MCP over [Docker stdio](/getting-started/#docker-stdio) or [authenticated HTTP with Docker Compose](/getting-started/#docker-compose). Ask it to find a Stack you recognize, then use the returned ID to investigate that Stack’s rollout.
 
 ```text wrap title="Ask your MCP client"
 List the stacks I can access in Komodo and show their current status.
@@ -74,13 +74,13 @@ Use list_stacks and do not change anything.
 
 ## Pick your MCP client
 
-Each recipe shows how to launch the native executable over stdio. The [compatibility evidence](/getting-started/compatibility/) records which client configurations were reviewed and which connections and reads were tested.
+Each recipe shows how to start the Komodo MCP image over stdio from your client. The [compatibility evidence](/getting-started/compatibility/) records which client configurations were reviewed and which connections and reads were tested.
 
 First time connecting? [Prepare a scoped Core account and API key](/getting-started/komodo-credentials/) before configuring your client.
 
 <CardGrid>
   {CLIENT_SETUPS.map(({ key, label, icon, configTitle }) => (
-    <LinkCard title={label} description={`Configure native stdio in ${configTitle}.`} href={`/getting-started/clients/#${key}`} data-client-icon={icon} />
+    <LinkCard title={label} description={`Configure Docker stdio in ${configTitle}.`} href={`/getting-started/clients/#${key}`} data-client-icon={icon} />
   ))}
   <LinkCard title="All compatibility evidence" description="See which client configurations were reviewed and which setups completed discovery and a read." href="/getting-started/compatibility/" data-client-icon="evidence" />
 </CardGrid>
@@ -139,7 +139,7 @@ Search by name, purpose or input, then narrow the results by category and behavi
 
 Use Komodo MCP to inspect your fleet, trace a failed rollout or carry out a reviewed operation from your MCP client. Use Komodo Core directly to set up the instance, create API keys and decide which resources an account can access.
 
-Check the [stable support policy](/docs/stable-support/) for tested platforms, Core versions and transports. When you change a binary or image pin, follow the [upgrade and rollback guide](/docs/upgrade-v1/).
+Check the [stable support policy](/docs/stable-support/) for tested platforms, Core versions and transports. The [operations guide](/guides/operations/) covers restarts, logs and credential rotation.
 
 <CardGrid>
   <LinkCard

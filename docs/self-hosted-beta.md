@@ -1,10 +1,12 @@
 # Installation guide
 
-The [getting-started guide](https://komodo-mcp.com/getting-started/) lists the verified downloads and walks through the first read from your Core instance.
+The [getting-started guide](https://komodo-mcp.com/getting-started/) gives the verified Docker image and walks through the first read from your Core instance.
 
-## Native stdio
+<a id="native-stdio"></a>
 
-[Download the native executable and connect a client](https://komodo-mcp.com/getting-started/#native-stdio).
+## Docker stdio
+
+[Connect a client with Docker stdio](https://komodo-mcp.com/getting-started/#docker-stdio).
 
 ## Docker Compose
 

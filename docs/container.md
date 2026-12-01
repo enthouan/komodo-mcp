@@ -1,19 +1,12 @@
-# Run Komodo MCP with Docker Compose
+# Run Komodo MCP in Docker
 
-Use the [v0.9.0 Compose file](https://raw.githubusercontent.com/enthouan/komodo-mcp/v0.9.0/compose.yaml)
-on Linux amd64 or arm64. Set `KOMODO_MCP_IMAGE` in your Compose environment
-to pin the verified multi-platform image.
+Both supported connections use the same digest-pinned Linux image on amd64 or arm64. [Install the image and connect your MCP client](https://komodo-mcp.com/getting-started/).
 
-```text
-KOMODO_MCP_IMAGE=ghcr.io/enthouan/komodo-mcp:v0.9.0@sha256:0dac5c0d80dd463c8d4eed87a8538606f2059988eb90862f8404177016ab3b21
-```
+With Docker stdio, the client starts `docker run --rm -i` with its private environment file, `--no-healthcheck` and `--env KOMODO_TRANSPORT=stdio`. Docker attaches stdin and stdout to the client. The MCP server exits on stdin EOF and Docker removes the container.
 
-To rehearse an upgrade with a workflow build, load the verified
-`candidate.oci.tar` from the Container distribution run and set
-`KOMODO_MCP_IMAGE=komodo-mcp-candidate:git-<full revision>`. The running
-server reports the Cargo version at that revision.
+## Run the Compose service
 
-Supply these settings in the process environment or a private env file:
+The [installation guide](https://komodo-mcp.com/getting-started/#docker-compose) provides the matching Compose file and verified image pin. Use an owner-readable env file for the service.
 
 | Setting | Value |
 | --- | --- |
@@ -47,25 +40,32 @@ client with its bearer, check the server version, list the tools and call
 `list_stacks` to verify Core access. Shut the service down with
 `docker compose down`.
 
-The container runs as UID and GID 65532, with a read-only root filesystem and
-all Linux capabilities dropped by Compose. For a private Core CA, mount a
-combined PEM bundle containing the trusted roots at
-`/etc/ssl/certs/ca-certificates.crt` read-only. The Core URL hostname must match
-its TLS certificate.
+## Trust a private Core CA
+
+The server uses the trust bundle at `/etc/ssl/certs/ca-certificates.crt`. For a Core behind a private CA, prepare a combined PEM file with the public and private roots you trust. Make it readable by the container user (UID and GID 65532). Use a Core URL whose hostname matches the certificate.
+
+For stdio, insert the following two arguments **before the image reference** in your client's Docker configuration. Replace the host path with the absolute path to your bundle.
+
+```text
+--mount
+type=bind,src=/absolute/path/to/core-ca-bundle.pem,dst=/etc/ssl/certs/ca-certificates.crt,readonly
+```
+
+For Compose, put the mount in `compose.override.yaml` beside `compose.yaml` and recreate the service.
+
+```yaml
+services:
+  komodo-mcp:
+    volumes:
+      - type: bind
+        source: /absolute/path/to/core-ca-bundle.pem
+        target: /etc/ssl/certs/ca-certificates.crt
+        read_only: true
+```
 
 ## Verify an image
 
-The Container distribution workflow waits for the successful standalone Native
-distribution at the same revision. It verifies the immutable GitHub artifact
-ID and SHA-256 and uses its exact two Linux executables. On a manual run from
-main, select the exact native run ID and attempt that the release will use. Both native architectures exercise the same
-OCI archive through Compose. The `komodo-mcp-oci-<revision>` Actions artifact
-contains the archive and `oci-receipt.json`. The receipt records the repository
-revision, Cargo version, workflow run and attempt, versioned image reference,
-index digest, platform manifest and config digests, executable SHA-256, and
-the originating native workflow run, attempt, artifact ID and artifact digest.
-The outer archive checksum verifies the file downloaded from Actions. The
-index digest identifies the multi-platform image in GHCR.
+Use the full digest-pinned image reference from the [installation guide](https://komodo-mcp.com/getting-started/). The index digest identifies the image across platforms. The platform manifest identifies the variant Docker selects for your host. [Verify the index, platform digests, provenance and SBOM](stable-verification.md#verify-the-container-and-its-sbom).
 
 Every image contains its matching `LICENSE`, `THIRD-PARTY-NOTICES`, CA attribution
 and `SOURCE.txt` under `/usr/share/doc/komodo-mcp/`. The OCI labels and
@@ -73,13 +73,4 @@ and `SOURCE.txt` under `/usr/share/doc/komodo-mcp/`. The OCI labels and
 Releases. The executable and these files can be copied out with `docker cp` from
 a container created with `docker create`.
 
-The release helper verifies the public source bundle before promotion. It
-uploads shared blobs and platform manifests by digest, checks the version tag
-again, publishes the index and reads back its digest and platform identities.
-Use one authorized publisher per version. GHCR's standard manifest PUT has no
-atomic create-if-absent guarantee across independent publishers. A private
-package or a registry access failure requires a successful anonymous
-verification before the release is complete.
-
-To preview, publish, or retry a Docker Hub release, follow the
-[Docker Hub publishing runbook](releases/dockerhub.md).
+Find the public image and Corresponding Source in the [installation guide](https://komodo-mcp.com/getting-started/#release-files). The release verification record identifies the tested index digest and its platform manifests.

@@ -107,6 +107,25 @@ html[data-has-hero] .card-grid:first-of-type > .card:first-child {
   --sl-card-bg: var(--sl-color-accent-low);
 }
 
+html[data-has-hero] :is(.card .title, .starlight-aside__title, .sl-link-button) {
+  overflow-wrap: anywhere;
+}
+
+html[data-has-hero] .sl-link-button {
+  max-inline-size: 100%;
+}
+
+html[data-has-hero] :is(.card, .starlight-aside) {
+  container-type: inline-size;
+}
+
+@container (max-width: 10rem) {
+  html[data-has-hero] :is(.card .title, .starlight-aside__title) {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
 .sl-link-card a[data-client-icon="claude"],
 [data-client-setups] [role="tab"][data-client-icon="claude"] {
   --client-card-icon: var(--client-icon-claude);

@@ -12,7 +12,7 @@ Cloudflare Pages hosts this documentation. When you use an MCP tool, your client
 - `KOMODO_API_KEY` and `KOMODO_API_SECRET` are read from the process environment once at startup. The executable does not read `.env` files or any configuration file.
 - They are sent only to the configured `KOMODO_ADDRESS`. Automatic redirects are disabled so credentials cannot follow a redirect to another host. Normal TLS certificate verification stays enabled.
 - Configuration and client Debug output show `[redacted]`. Log events, error text, and tool output are redacted for the configured credentials, including verbose dependency traces.
-- Wherever your client stores the server's environment is the real secret store. Prefer references to environment variables over literal values in shared files.
+- Docker supplies the Core credentials from the server’s private environment file. Keep that file readable only by its owner. The stdio client recipe contains its path and image pin. For HTTP, keep the separate client bearer in the client’s credential store.
 
 ## Core data
 
@@ -44,7 +44,7 @@ Both must allow an action. A local grant cannot add a Core permission. To review
 
 ## Transport
 
-With stdio, the MCP client launches a private child process. In HTTP mode, each request requires a configured bearer token. A token identifies the client to MCP. Core authorizes calls using the server's configured service account. Give clients that need different Core permissions separate instances and Core credentials. [HTTP configuration](/reference/configuration/#authenticated-streamable-http)
+With Docker stdio, the MCP client launches a container with stdin and stdout attached. In HTTP mode, each request requires a configured bearer token. A token identifies the client to MCP. Core authorizes calls using the server's configured service account. Give clients that need different Core permissions separate instances and Core credentials. [HTTP configuration](/reference/configuration/#authenticated-streamable-http)
 
 ## Operations and uncertainty
 

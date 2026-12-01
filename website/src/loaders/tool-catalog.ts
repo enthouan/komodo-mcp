@@ -1,29 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import type { Loader, LoaderContext } from "astro/loaders";
+import { escapeHtml, summarizeInputs } from "../data/tool-inputs.js";
 import { OPERATOR_GUIDES, operatorGuideRoute } from "../data/operator-guides.js";
 import { type Catalog, type CatalogTool, standaloneSchema, toolPageId } from "../data/tool-catalog.js";
 
-function escapeHtml(text: string) {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-}
-
 function object(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-}
-
-function inputFields(schema: Record<string, unknown>) {
-  const fields = Object.entries(object(schema.properties) ?? {});
-  if (!fields.length) return "";
-  const keywords = ["type", "minimum", "exclusiveMinimum", "maximum", "exclusiveMaximum", "minLength", "maxLength", "minItems", "maxItems", "pattern", "default"];
-  return "<dl>" + fields.map(([name, value]) => {
-    const field = object(value) ?? {};
-    const facts = keywords.filter((key) => key in field).map((key) => `<code>${key} ${escapeHtml(JSON.stringify(field[key]))}</code>`);
-    if (Array.isArray(schema.required) && schema.required.includes(name)) facts.unshift("Required");
-    if (typeof field.$ref === "string") facts.push(`Schema <code>${escapeHtml(field.$ref.split("/").at(-1) ?? field.$ref)}</code>`);
-    const description = typeof field.description === "string" ? escapeHtml(field.description) : "";
-    return `<dt><code>${escapeHtml(name)}</code></dt><dd>${[description, facts.join(" · ")].filter(Boolean).join(" ") || "See the input schema."}</dd>`;
-  }).join("") + "</dl>";
 }
 
 function outputFields(schema: Record<string, unknown>) {
@@ -77,7 +60,7 @@ function renderTool(catalog: Catalog, name: string, tool: CatalogTool, guides: s
     `When you call the tool, the configured Core account needs permission for the requested operation. ${callGrants}`,
     "## Effect annotations", hints,
     "## Inputs", "The registered schema gives field types, alternatives and declared bounds. The description and operator guides also cover checks applied at runtime.",
-    inputFields(input), schemaBlock(input, "Input"),
+    summarizeInputs(input).html || "This tool takes no inputs.", schemaBlock(input, "Input"),
     "## Output", outputNote, outputFields(output), schemaBlock(output, "Output"),
     ...(guides.length ? ["## Operator guides", guides.map((link) => `- ${link}`).join("\n")] : []),
     "[All built-in tools](/reference/tools/#built-in-tools)",

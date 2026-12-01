@@ -35,6 +35,34 @@ test("legacy contract bookmarks open the matching section and preserve Back", as
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
 
+  test("input disclosures explain required children and selectors on cards and tool pages", async ({ page }) => {
+    await page.goto("/reference/tools/");
+    const card = (name: string) => page.locator(`[data-tool-name="${name}"]`);
+    const create = card("apply_stack_create");
+    const summary = create.locator("summary");
+    await expect(summary).toHaveText("Inputs (3 required)");
+    await expect(create.getByText("config.attachment", { exact: true })).toBeHidden();
+    await summary.focus();
+    await page.keyboard.press("Enter");
+    await expect(create.getByText("config.source", { exact: true })).toBeVisible();
+    await expect(create.getByText("config.attachment", { exact: true })).toBeVisible();
+
+    const builder = card("apply_builder_create");
+    await builder.locator("summary").click();
+    await expect(builder.getByText("config.servers", { exact: true })).toBeVisible();
+    await expect(builder.getByText("config.kind", { exact: true })).toBeVisible();
+
+    const select = card("get_stack");
+    await expect(select.locator("summary")).toHaveText("Inputs (choose 1 of 2)");
+    await select.locator("summary").click();
+    await expect(select.getByText("Supply exactly one of id or name.")).toBeVisible();
+    await expect(card("list_stacks").locator("summary")).toHaveText("Inputs (2 optional)");
+
+    await create.getByRole("link", { name: "apply_stack_create" }).click();
+    await expect(page.getByText("config.attachment", { exact: true })).toBeVisible();
+    await expect(page.locator('pre[aria-label="Input JSON Schema"]')).toBeHidden();
+  });
+
   test("mobile category navigation and old section links work with native anchors", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/reference/tools/");

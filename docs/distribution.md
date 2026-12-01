@@ -1,6 +1,8 @@
-# Native binaries and matching source
+# Native build artifacts
 
-Each distribution contains one archive per exercised native target, a matching source archive, `SHA256SUMS`, `LICENSE` and `THIRD-PARTY-NOTICES`. The native filename is `komodo-mcp-v<VERSION>-<TARGET>.tar.gz`. The source filename is `komodo-mcp-v<VERSION>-source.tar.gz`. Each archive extracts into a directory with the same name as the archive minus `.tar.gz`.
+This reference describes the archived native distributions, including v0.9.0. For a new installation, follow the [Docker stdio and Compose guide](https://komodo-mcp.com/getting-started/).
+
+Each of those distributions contains one archive per exercised native target, a matching source archive, `SHA256SUMS`, `LICENSE` and `THIRD-PARTY-NOTICES`. The native filename is `komodo-mcp-v<VERSION>-<TARGET>.tar.gz`. The source filename is `komodo-mcp-v<VERSION>-source.tar.gz`. Each archive extracts into a directory with the same name as the archive minus `.tar.gz`.
 
 | OS | Processor | Rust target | System requirements |
 | --- | --- | --- | --- |
@@ -55,4 +57,4 @@ The read-only **Native distribution** workflow builds the exact pull-request hea
 
 The Actions artifact name is `komodo-mcp-distribution-<full-commit>`. Its internal `distribution-manifest.json` records repository, source commit, Cargo version, Actions run ID and attempt, filename, byte count, SHA-256 and native executable SHA-256. Darwin entries also record the minimum OS version actually embedded in the executable. Workflow builds can report the same Cargo version. Check the artifact against the expected workflow, commit, run ID and attempt before installing it. Authorized workflow readers can download the artifact during its retention period. Published binaries, notices, checksums and Corresponding Source are release assets retained with the applicable version. Manual publication and recovery use the repository's release helper.
 
-For releases starting at v1.0.0, follow [Verify a stable release](stable-verification.md) to authenticate an archive, its SBOM and the exact source revision.
+For a v1 release, see [Verify a stable release](stable-verification.md) for the image, Corresponding Source and build evidence.

@@ -1,6 +1,6 @@
 # First read, stack diagnosis and recovery
 
-Use this walkthrough with a native stdio client or an authenticated Streamable
+Use this walkthrough with a Docker stdio client or an authenticated Streamable
 HTTP client. The Stack and update IDs in the examples come from the
 [synthetic incident fixture](../tests/fixtures/core-2.3.2/INCIDENT.md).
 Use the IDs returned by your own Core when working with your resources.
@@ -17,7 +17,7 @@ production inventory separate. See [effective permissions](access.md#inspect-dir
 
 | Connection | What the MCP client needs | What the server needs |
 | --- | --- | --- |
-| Native stdio | A client configuration that launches the executable with its private environment. Access to the local process controls access to this connection. | The Core URL in `KOMODO_ADDRESS` and the account's `KOMODO_API_KEY` and `KOMODO_API_SECRET` in that process's environment. |
+| Docker stdio | A client configuration that launches the pinned image with `docker run --rm -i` and a private `--env-file`. The local Docker process carries the MCP connection. | The Core URL in `KOMODO_ADDRESS` and the account's `KOMODO_API_KEY` and `KOMODO_API_SECRET` in that process's environment. |
 | Streamable HTTP | The server's `/mcp` URL and its own inbound token. Send `Authorization: Bearer <your-inbound-token>` on each request. Use HTTPS when connecting across a network. | The same Core variables, `KOMODO_TRANSPORT=http`, and random client tokens in `KOMODO_HTTP_TOKENS`. Keep the Core key and secret on the server. |
 
 Every inbound HTTP token on an instance uses that instance's Core account,

@@ -1,3 +1,4 @@
+import { type InputSchema, resolveInputReference, summarizeInputs } from "./tool-inputs.js";
 import registry from "../../../docs/tool-catalog.json";
 import { type Catalog, type CatalogTool, standaloneSchema, toolPageId } from "./tool-catalog.js";
 
@@ -48,20 +49,6 @@ function behaviorFor(name: string, { annotations }: CatalogTool) {
   return destructiveHint ? "destructive" : "write";
 }
 
-interface InputSchema {
-  $ref?: string;
-  $defs?: Record<string, InputSchema>;
-  properties?: Record<string, InputSchema>;
-  description?: string;
-  enum?: unknown[];
-  const?: unknown;
-  items?: InputSchema;
-  additionalProperties?: InputSchema | boolean;
-  oneOf?: InputSchema[];
-  anyOf?: InputSchema[];
-  allOf?: InputSchema[];
-}
-
 function indexInputs(root: InputSchema) {
   const terms = new Set<string>();
   const nestedInputs = new Set<string>();
@@ -71,14 +58,7 @@ function indexInputs(root: InputSchema) {
     // The same definition can appear under several inputs. Stop only cycles on this path.
     if (ancestors.has(node)) return;
     ancestors.add(node);
-    if (node.$ref) {
-      const name = node.$ref.slice("#/$defs/".length);
-      const definition = root.$defs?.[name];
-      if (!node.$ref.startsWith("#/$defs/") || !definition) {
-        throw new Error(`Unresolved catalog input reference ${node.$ref}`);
-      }
-      visit(definition, path);
-    }
+    if (node.$ref) visit(resolveInputReference(root, node.$ref), path);
     if (node.description) terms.add(node.description);
     if (typeof node.const === "string") terms.add(node.const);
     for (const value of node.enum ?? []) {
@@ -99,7 +79,7 @@ function indexInputs(root: InputSchema) {
   }
 
   visit(root, "");
-  return { inputs: Object.keys(root.properties ?? {}), inputSearch: [...terms].join(" "), nestedInputs: [...nestedInputs] };
+  return { inputs: summarizeInputs(root), inputSearch: [...terms].join(" "), nestedInputs: [...nestedInputs] };
 }
 
 const catalog = registry as Catalog;

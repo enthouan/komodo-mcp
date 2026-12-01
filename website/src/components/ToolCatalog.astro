@@ -55,10 +55,12 @@ const groups = CATALOG_CATEGORIES.map((category) => ({
               {tool.behavior === "destructive" && <Badge size="small" text="Potentially destructive" variant="danger" />}
             </div>
             <p>{tool.description.split(/(?<=[.!?])\s+/, 1)[0]}</p>
-            <div class="tool-inputs">
-              <strong>Inputs</strong>
-              {tool.inputs.length ? tool.inputs.map((name) => <code>{name}</code>) : <span>None</span>}
-            </div>
+            {tool.inputs.html ? (
+              <details class="input-fields">
+                <summary aria-label={`${tool.inputs.label} for ${tool.name}`}>{tool.inputs.label}</summary>
+                <Fragment set:html={tool.inputs.html} />
+              </details>
+            ) : <p class="tool-inputs">{tool.inputs.label}</p>}
             {tool.nestedInputs.length > 0 && (
               <div class="tool-inputs" data-nested-inputs={tool.nestedInputs.join("\n")} hidden>
                 <strong>Matching input</strong><code></code>
@@ -288,6 +290,25 @@ const groups = CATALOG_CATEGORIES.map((category) => ({
   }
 
   li p { margin-block-start: 0.6rem; }
+
+  .input-fields {
+    margin-block-start: 0.65rem;
+    overflow-wrap: anywhere;
+    font-size: var(--sl-text-sm);
+  }
+
+  .input-fields summary {
+    width: fit-content;
+    max-width: 100%;
+    color: var(--sl-color-text-accent);
+    cursor: pointer;
+    font-weight: 600;
+  }
+
+  .input-fields :global(dl) { margin: 0.5rem 0 0; }
+  .input-fields :global(dt) { margin-block-start: 0.5rem; font-weight: 600; }
+  .input-fields :global(dd) { margin: 0; }
+  .input-fields :global(p) { margin-block: 0.5rem; }
 
   .tool-inputs {
     color: var(--sl-color-gray-2);

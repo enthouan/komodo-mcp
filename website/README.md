@@ -32,7 +32,7 @@ The getting-started guide lives in `src/content/docs/getting-started/index.mdx`.
 - Register each published `docs/*.md` guide in `src/data/operator-guides.ts` with its sidebar
   label, group and description to generate `/docs/<name>/`. The GitHub compatibility stub
   `docs/self-hosted-beta.md` stays in the repository. Cloudflare redirects its former website
-  route to `/getting-started/`, where `#native-stdio` and `#docker-compose` remain valid.
+  route to `/getting-started/`, where `#native-stdio` remains a bookmark for the stdio section. New links use `#docker-stdio` and `#docker-compose`.
 - Selected repository reference and README sections listed in `src/data/repository-sections.ts` are rendered verbatim on
   website pages. The build fails if a listed heading disappears.
 - Relative links are rewritten: published guides become site routes, source anchors embedded on the
@@ -181,7 +181,7 @@ PLAYWRIGHT_BASE_URL=https://komodo-mcp.com pnpm --dir website exec \
 
 ### Stable installation links
 
-Keep the production install tag on the verified public release. The documentation review branch uses the packaged revision and distribution runs selected in `src/data/installation-preview.ts` for the native and Compose walkthroughs. Its candidate commands appear only on that Pages preview. The production branch still runs the publication check before building.
+Keep the production install tag on the verified public release. The documentation review branch uses the packaged revision and distribution runs selected in `src/data/installation-preview.ts` for the Docker stdio and Compose walkthroughs. Its candidate commands appear only on that Pages preview. The production branch still runs the publication check before building.
 
 After #51 verifies the release, advance both tags in `src/data/publication.ts`, add the verified GHCR index digest to `src/data/install.ts`, and update the pin in `docs/container.md` at the repository root. Verify the live downloads, Corresponding Source, signed evidence and GHCR image. Add Docker Hub installation links after the independent #153 mirror check. Record the final guide and public acceptance results on #52.
 

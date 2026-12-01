@@ -112,7 +112,7 @@ test("client tabs honor deep links and switch recipes", async ({ page }) => {
   await expect(selected).toHaveAttribute("data-client-icon", "claude");
   const panel = page.locator('[data-client-setups] [role="tabpanel"]:visible');
   await expect(panel).toContainText("claude_desktop_config.json");
-  await expect(panel).toContainText("KOMODO_ALLOW_OPERATE");
+  await expect(panel).toContainText("--env-file");
 
   await page.locator('[data-client-setups] [role="tab"]', { hasText: "VS Code" }).click();
   await expect(page.locator('[data-client-setups] [role="tabpanel"]:visible')).toContainText(
@@ -120,7 +120,7 @@ test("client tabs honor deep links and switch recipes", async ({ page }) => {
   );
   await page.keyboard.press("ArrowRight");
   await expect(selected).toHaveText("OpenCode");
-  await expect(panel).toContainText("{env:KOMODO_API_KEY}");
+  await expect(panel).toContainText("KOMODO_TRANSPORT=stdio");
   await panel.getByRole("link", { name: "Connect OpenCode over HTTP" }).click();
   await expect(page).toHaveURL(/#opencode-over-http$/);
   await expect(page.getByRole("heading", { name: "OpenCode over HTTP", exact: true })).toBeInViewport();
@@ -133,7 +133,7 @@ test("client tabs honor deep links and switch recipes", async ({ page }) => {
 });
 
 test("the homepage guide reaches both installs and their first read", async ({ page }) => {
-  for (const anchor of ["native-stdio", "docker-compose"]) {
+  for (const anchor of ["docker-stdio", "docker-compose"]) {
     await gotoLoaded(page, "/");
     await page.getByRole("link", { name: "Get started", exact: true }).click();
     await page.locator(`main p a[href="#${anchor}"]`).first().click();
@@ -248,7 +248,7 @@ test.describe("without JavaScript", () => {
   test("installation paths and stdio instructions remain readable", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("link", { name: "Get started", exact: true }).click();
-    for (const section of ["native-stdio", "docker-compose", "verify-your-first-read"]) {
+    for (const section of ["docker-stdio", "docker-compose", "verify-your-first-read"]) {
       await expect(page.locator(`h2#${section}`)).toBeVisible();
     }
     await expect(page.locator("main")).toContainText("list_stacks");

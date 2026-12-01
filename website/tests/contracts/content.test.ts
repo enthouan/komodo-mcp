@@ -1,11 +1,12 @@
 import { readdir, readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
+import { parse as parseToml } from "smol-toml";
 import { CATALOG_CATEGORIES, CATALOG_ENTRIES } from "../../src/data/catalog-search.js";
-import { CLIENT_SETUPS, EXECUTABLE_PLACEHOLDER, VERIFY_PROMPT } from "../../src/data/clients.js";
+import { CLIENT_SETUPS, DOCKER_ENV_FILE_PLACEHOLDER, STARTER_ENV_FILE, VERIFY_PROMPT } from "../../src/data/clients.js";
 import { CAPABILITY_VARIABLES, CONFIGURATION_VARIABLES } from "../../src/data/configuration.js";
-import { checkPagesPublication, INSTALLATION_RELEASE_TAG } from "../../src/data/publication.js";
-import { CHECKSUMS_URL, COMPOSE_URL, INSTALLATION_SOURCE_URL, LICENSE_URL, NATIVE_DOWNLOADS, NOTICES_URL, RELEASE_IMAGE } from "../../src/data/install.js";
-import { installationCandidate } from "../../src/data/installation-preview.js";
+import { checkPagesPublication } from "../../src/data/publication.js";
+import { INSTALL_COMPOSE_URL, INSTALL_IMAGE, INSTALLATION_SOURCE_URL, RELEASE_IMAGE } from "../../src/data/install.js";
+import { installationCandidate, previewCandidate } from "../../src/data/installation-preview.js";
 import { OPERATOR_GUIDES } from "../../src/data/operator-guides.js";
 import {
   KOMODO_CLIENT_VERSION,
@@ -81,26 +82,25 @@ describe("configuration accuracy", () => {
 });
 
 describe("installation and client accuracy", () => {
-  it("serves version-matched packages, checksums, Compose, legal files and source from the guide", async () => {
+  it("gives both transports the same verified image and version-matched Compose file", async () => {
     const guide = await readRoute("/getting-started/");
-    const links = anchorHrefs(guide.document);
-    const base = `https://github.com/enthouan/komodo-mcp/releases/download/${INSTALLATION_RELEASE_TAG}`;
-    const targets = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl", "x86_64-apple-darwin", "aarch64-apple-darwin"];
-    expect(NATIVE_DOWNLOADS).toHaveLength(targets.length);
-    for (const target of targets) {
-      expect(links).toContain(`${base}/komodo-mcp-${INSTALLATION_RELEASE_TAG}-${target}.tar.gz`);
+    const text = normalizedVisibleText(guide.document);
+    expect(INSTALL_IMAGE).toMatch(/@sha256:[0-9a-f]{64}$/);
+    expect(text).toContain(`KOMODO_TRANSPORT=stdio ${INSTALL_IMAGE}`);
+    expect(text).toContain(`KOMODO_MCP_IMAGE=${INSTALL_IMAGE}`);
+    expect(text).toContain(INSTALL_COMPOSE_URL);
+    expect(INSTALL_COMPOSE_URL).toContain(`/${previewCandidate?.revision ?? RELEASE_TAG}/compose.yaml`);
+    expect(text).toContain("openssl rand -hex 32");
+    expect(text).toContain(`Komodo Core ${KOMODO_CLIENT_VERSION} with Periphery ${KOMODO_CLIENT_VERSION}`);
+    if (previewCandidate) {
+      expect(INSTALL_IMAGE).toBe(`komodo-mcp-candidate@${previewCandidate.indexDigest}`);
+      expect(text).toContain(previewCandidate.archiveSha256);
+    } else {
+      expect(INSTALL_IMAGE).toBe(RELEASE_IMAGE);
+      expect(text).toContain(`docker pull ${RELEASE_IMAGE}`);
+      expect(anchorHrefs(guide.document)).toContain(INSTALLATION_SOURCE_URL);
+      expect(INSTALLATION_SOURCE_URL).toContain(`/${RELEASE_TAG}/komodo-mcp-${RELEASE_TAG}-source.tar.gz`);
     }
-    for (const href of [CHECKSUMS_URL, COMPOSE_URL, INSTALLATION_SOURCE_URL, LICENSE_URL, NOTICES_URL]) {
-      expect(links).toContain(href);
-    }
-    expect(COMPOSE_URL).toContain(`/${INSTALLATION_RELEASE_TAG}/compose.yaml`);
-    expect(INSTALLATION_SOURCE_URL).toBe(`${base}/komodo-mcp-${INSTALLATION_RELEASE_TAG}-source.tar.gz`);
-    expect(normalizedVisibleText(guide.document)).toContain(`KOMODO_MCP_IMAGE=${RELEASE_IMAGE}`);
-    if (INSTALLATION_RELEASE_TAG === RELEASE_TAG) {
-      expect(RELEASE_IMAGE).toMatch(/@sha256:[0-9a-f]{64}$/);
-      expect(await repo("docs/container.md")).toContain(`KOMODO_MCP_IMAGE=${RELEASE_IMAGE}`);
-    }
-    expect(links).toContain("https://github.com/users/enthouan/packages/container/package/komodo-mcp");
   });
 
   it("allows installation previews and requires verified publication on the production branch", () => {
@@ -118,7 +118,7 @@ describe("installation and client accuracy", () => {
     expect(installationCandidate({ CF_PAGES: "1", CF_PAGES_BRANCH: "antoine/unrelated" })).toBeUndefined();
     const build = installationCandidate({ CF_PAGES: "1", CF_PAGES_BRANCH: "antoine/stable-operator-docs" });
     expect(build?.revision).toMatch(/^[0-9a-f]{40}$/);
-    expect(build?.checksumsSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(build?.indexDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(build?.archiveSha256).toMatch(/^[0-9a-f]{64}$/);
   });
 
@@ -129,20 +129,24 @@ describe("installation and client accuracy", () => {
     expect(await repo(".github/workflows/ci.yml")).toContain("cargo build --locked --release --bin komodo-mcp");
   });
 
-  it("keeps every native client recipe on stdio with the three starter tools, read-only grants and no literal credentials", () => {
+  it("launches one digest over Docker stdio in every client with credentials in a private file", () => {
+    const expectedArgs = [
+      "run", "--rm", "-i", "--no-healthcheck", "--env-file", DOCKER_ENV_FILE_PLACEHOLDER,
+      "--env", "KOMODO_TRANSPORT=stdio", INSTALL_IMAGE,
+    ];
+    expect(STARTER_ENV_FILE.split("\n")).toContain("KOMODO_ENABLED_TOOLS=list_stacks,get_stack,stack_diagnose");
+    for (const { name } of CAPABILITY_VARIABLES) expect(STARTER_ENV_FILE.split("\n")).toContain(`${name}=false`);
     expect(CLIENT_SETUPS.map(({ key }) => key)).toEqual(["codex", "claude-code", "claude-desktop", "vscode", "opencode"]);
-    for (const client of CLIENT_SETUPS) {
-      expect(client.code, client.key).toContain(EXECUTABLE_PLACEHOLDER);
-      expect(client.code, client.key).toMatch(/KOMODO_TRANSPORT"?\s*[:=]\s*"stdio"/);
-      expect(client.code, client.key).toMatch(/KOMODO_ENABLED_TOOLS"?\s*[:=]\s*"list_stacks,get_stack,stack_diagnose"/);
-      for (const { name } of CAPABILITY_VARIABLES) {
-        expect(client.code, `${client.key} ${name}`).toMatch(new RegExp(`${name}"?\\s*[:=]\\s*"false"`));
+    for (const { key, code, reviewed } of CLIENT_SETUPS) {
+      if (key === "codex") {
+        expect(parseToml(code)).toMatchObject({ mcp_servers: { komodo: { command: "docker", args: expectedArgs } } });
+      } else if (key === "opencode") {
+        expect(JSON.parse(code).mcp.servers.komodo.command).toEqual(["docker", ...expectedArgs]);
+      } else {
+        expect(JSON.parse(code).mcpServers.komodo).toMatchObject({ command: "docker", args: expectedArgs });
       }
-      expect(client.code, client.key).not.toMatch(/https?:\/\/127\.0\.0\.1|\/mcp"|bearer|Authorization/i);
-      expect(client.reviewed).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-      if (client.key !== "claude-desktop") {
-        expect(client.code, client.key).not.toContain("replace-in-this-user-local-file");
-      }
+      expect(code, key).not.toMatch(/KOMODO_API_(?:KEY|SECRET)|KOMODO_HTTP_TOKENS/);
+      expect(reviewed).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     }
   });
 
@@ -294,7 +298,7 @@ describe("visitor-facing output", () => {
     expect(await repo("README.md")).toContain("https://komodo-mcp.com/getting-started/");
     const home = anchorHrefs((await readRoute("/")).document);
     expect(home).toContain("/getting-started/");
-    for (const anchor of ["native-stdio", "docker-compose"]) {
+    for (const anchor of ["docker-stdio", "docker-compose"]) {
       expect(home).toContain(`/getting-started/#${anchor}`);
     }
     const page = normalizedVisibleText((await readRoute("/getting-started/")).document);
@@ -302,6 +306,6 @@ describe("visitor-facing output", () => {
     expect(page).toContain("list_stacks");
     expect(page).toContain("Authorization: Bearer");
     expect(page).toContain("up -d --wait komodo-mcp");
-    expect(page).toContain("SHA256SUMS");
+    expect(page).toContain("KOMODO_TRANSPORT=stdio");
   });
 });

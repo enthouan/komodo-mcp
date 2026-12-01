@@ -98,7 +98,7 @@ export default defineConfig({
             { slug: "getting-started/clients", label: "Set up your MCP client" },
             { slug: "getting-started/compatibility", label: "Compatibility" },
             { slug: "docs/stable-support", label: "Stable support policy" },
-            { slug: "docs/upgrade-v1", label: "Upgrade and rollback" },
+            { slug: "docs/upgrade-v1", label: "Change or restore an image pin" },
           ],
         },
         {

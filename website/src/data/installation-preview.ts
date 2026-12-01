@@ -4,8 +4,8 @@ export const REVIEW_CANDIDATE = {
   version: "0.9.0",
   nativeRun: "45898798181",
   containerRun: "45898798198",
-  checksumsSha256: "86e17fe501225ea965e0b6ded8c4e237000f033c14fe4b3509e3666b7f309e43",
   archiveSha256: "216533a21f2a09f3c51c6129ba11a94f2b0265dc89ae884608cad47b5a0bf3cb",
+  indexDigest: "sha256:b293b2bcdd4118115989a7438d6232de816aed19cdb7b01e1712e48003f2e565",
 };
 
 export function installationCandidate(env: Readonly<Record<string, string | undefined>>) {

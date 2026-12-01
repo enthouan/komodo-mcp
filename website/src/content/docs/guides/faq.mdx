@@ -9,11 +9,11 @@ No. komodo-mcp is an independent, community-maintained project. It is not an off
 
 ## Do I need to run a server?
 
-For stdio, your MCP client launches komodo-mcp as a child process. For HTTP, run it as a persistent service. Both need network access to your Komodo Core.
+For stdio, your MCP client launches a local Docker container. For HTTP, run it as a persistent service. Both need network access to your Komodo Core.
 
-## Is there a Docker image, binary download, or HTTP endpoint?
+## How do I connect to the Docker image?
 
-Download a [native stdio binary](/getting-started/#native-stdio) or run the [versioned Docker Compose service](/getting-started/#docker-compose). Each connects to the Core instance and identity you configure. The Compose service listens on a loopback host port by default and takes a separate bearer token for incoming MCP requests.
+Use [Docker stdio](/getting-started/#docker-stdio) for a local client or [Docker Compose](/getting-started/#docker-compose) for an HTTP endpoint. Both use the same pinned image and connect to the Core instance you configure. The Compose service listens on a loopback host port by default and takes a separate bearer token for incoming MCP requests.
 
 ## Do I need Node.js?
 
@@ -37,7 +37,7 @@ The server sends its API key and secret to the configured Komodo Core. An HTTP c
 
 ## Which Komodo versions are supported?
 
-The [support policy](/docs/stable-support/) lists the tested combinations. Live tests exercised Komodo Core 2.3.2 with Periphery 2.3.2 over native stdio and authenticated Streamable HTTP on Linux x86-64. Other Core and Periphery versions are untested. See the [client, platform and workflow matrix](/docs/v0-9-0-compatibility/).
+The supported combination is Komodo Core 2.3.2 with Periphery 2.3.2. Both Docker stdio and authenticated Streamable HTTP have completed a Stack read against live Core 2.3.2. The [support policy](/docs/stable-support/) records the platforms, transport and exact scope of the tests.
 
 ## What does an operation timeout mean?
 

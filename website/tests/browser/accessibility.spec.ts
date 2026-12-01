@@ -32,6 +32,23 @@ test("keyboard users can skip to content and see focus", async ({ page }) => {
   await expect(focused).toHaveCSS("outline-width", "3px");
 });
 
+test("homepage cards and callouts fit a phone with doubled text", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 30 } });
+  await gotoLoaded(page, "/");
+  await expect(page.locator("html")).toHaveCSS("font-size", "32px");
+  const widths = await page.evaluate(() => ({
+    full: document.documentElement.scrollWidth,
+    viewport: document.documentElement.clientWidth,
+  }));
+  expect(widths.full).toBeLessThanOrEqual(widths.viewport);
+  const titles = page.locator("main .card .title, main .starlight-aside__title");
+  for (const title of await titles.all()) {
+    expect(await title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+});
+
 for (const width of [320, 640]) {
   test(`keyboard-selected client tabs stay fully visible with enlarged text at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 450 });
@@ -59,8 +76,8 @@ for (const width of [320, 640]) {
 
 test("installation choices are named and keyboard navigable", async ({ page }) => {
   await gotoLoaded(page, "/getting-started/");
-  const native = page.locator('main p a[href="#native-stdio"]').first();
-  await native.focus();
+  const stdio = page.locator('main p a[href="#docker-stdio"]').first();
+  await stdio.focus();
   await page.keyboard.press("Tab");
   await expect(page.locator('main p a[href="#docker-compose"]').first()).toBeFocused();
   await page.keyboard.press("Enter");

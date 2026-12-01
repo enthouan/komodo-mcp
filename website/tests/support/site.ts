@@ -47,7 +47,7 @@ export const PRIMARY_NAVIGATION = [
   ["Set up your MCP client", "/getting-started/clients/"],
   ["Compatibility", "/getting-started/compatibility/"],
   ["Stable support policy", "/docs/stable-support/"],
-  ["Upgrade and rollback", "/docs/upgrade-v1/"],
+  ["Change or restore an image pin", "/docs/upgrade-v1/"],
   ["Build from source", "/getting-started/stdio/"],
   ["How it works", "/guides/how-it-works/"],
   ["Workflows", "/guides/workflows/"],

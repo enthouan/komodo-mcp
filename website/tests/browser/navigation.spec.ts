@@ -51,7 +51,7 @@ test("homepage moves from the first read through client setup and workflows to t
   await expect(catalogLink).toHaveAttribute("href", "/reference/tools/");
   await expect(features.getByRole("link")).toHaveCount(1);
   await expect(features).toContainText([
-    /tool definitions/i, /native stdio.*authenticated Streamable HTTP/i,
+    /tool definitions/i, /Docker stdio.*same image.*authenticated Streamable HTTP/i,
     /KOMODO_API_KEY.*KOMODO_API_SECRET.*bearer/i, /operations.*Execute permission/i,
   ]);
 

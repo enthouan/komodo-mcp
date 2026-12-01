@@ -3,18 +3,17 @@ title: Troubleshooting
 description: Tell apart build and startup failures, client connection problems, Core authentication and permissions, Core reachability, version mismatch, disabled grants, and operation timeouts.
 ---
 
-import { Aside } from '@astrojs/starlight/components';
+import { Aside, Code } from '@astrojs/starlight/components';
+import { INSTALL_IMAGE } from '../../../data/install.js';
 import { KOMODO_CLIENT_VERSION } from '../../../data/project.js';
 import { INSTALLATION_RELEASE_TAG } from '../../../data/publication.js';
 
 Start with the server's stderr. The executable writes only safe diagnostics there, and every failure carries a stable category such as `authentication` or `unreachable` plus the operation that failed. Credential values never appear.
 
 <Aside type="tip" title="Isolate startup in a shell">
-  Set the command below to the absolute executable path from your native installation or source build. Run it with the same environment, stdin closed, and stderr redirected to a file. A healthy configuration gets past the `GetVersion` probe and then reports that no MCP initialization arrived; any earlier failure names its cause.
+  From the directory containing `komodo.env`, run the same image with stdin closed and stderr redirected to a local file. A working Core connection passes the startup probe. The session then ends because no MCP initialization arrived.
 
-  ```sh
-  /absolute/path/to/komodo-mcp < /dev/null 2> komodo-mcp-startup.log
-  ```
+  <Code lang="sh" title="Check Docker stdio startup" code={`docker run --rm -i --no-healthcheck --env-file "$PWD/komodo.env" --env KOMODO_TRANSPORT=stdio ${INSTALL_IMAGE} < /dev/null 2> komodo-mcp-startup.log`} />
 </Aside>
 
 ## Build and executable problems
@@ -23,7 +22,7 @@ Start with the server's stderr. The executable writes only safe diagnostics ther
 | --- | --- |
 | `cargo build` reports an unsupported or missing toolchain | Install the pinned Rust toolchain from `rust-toolchain.toml` (rustup selects it automatically) or run `asdf install`. |
 | `--locked` fails because `Cargo.lock` needs updating | Do not drop `--locked`. Check out a clean release tag or `main`; local edits to `Cargo.toml` require a reviewed lockfile change. |
-| Client reports `ENOENT`, “command not found”, or exits immediately | The configured path is wrong or relative. Use the executable path printed by the [native archive installation](/getting-started/#native-stdio). For a source build, use the absolute path to `target/release/komodo-mcp` and rebuild it if `cargo clean` removed it. |
+| Client reports `ENOENT`, “command not found”, or exits immediately | For [Docker stdio](/getting-started/#docker-stdio), check that Docker is running and the private environment file exists at the configured absolute path. If your desktop client cannot find `docker`, use its full path from `command -v docker`. For a source build, use the absolute path to the built executable. |
 
 ## Client connection and discovery
 
@@ -31,8 +30,8 @@ Start with the server's stderr. The executable writes only safe diagnostics ther
 | --- | --- |
 | Client shows the server as failed during initialization | The server exits before MCP when the startup probe fails. Read its stderr and continue with the Core sections below. |
 | Server connects but write or operation tools are missing | Only tools enabled by the local grants are discovered. This is expected for read-only use; see [Disabled local capabilities](#disabled-local-capabilities). |
-| Configuration changes have no effect | The environment is read once. Restart the server or client; a `.env` file alone is never loaded. |
-| Claude Code shows a literal `${KOMODO_API_KEY}` warning | The referenced variable was not exported in the environment that started Claude Code. |
+| Configuration changes have no effect | The environment is read once. Reconnect a Docker stdio client. For Compose, update the private env file and recreate the service with `docker compose --env-file .env up -d --force-recreate --wait komodo-mcp`. |
+| HTTP client gets `401` after setting its bearer | Make sure the client sends the same token as the service. Generate a valid token with `openssl rand -hex 32` and restart the service and client after replacing it. |
 
 Stdio uses the child process launched by the client. For HTTP, a `401` from `/mcp` means the client needs a valid inbound bearer token, including when reconnecting to a session. If a browser receives `403`, check that its scheme, host and port match a configured origin. A Core `permission_denied` tool result means the request reached Core and the service account lacks the required grant on that resource. [HTTP configuration](/reference/configuration/#authenticated-streamable-http)
 
@@ -40,7 +39,7 @@ Stdio uses the child process launched by the client. For HTTP, a `401` from `/mc
 
 | Diagnostic | Meaning and fix |
 | --- | --- |
-| `configuration (configure)` with `KOMODO_API_SECRET is required` (or another variable) | The variable is missing, empty, or invalid in the launched process. Set it in the client's server environment. |
+| `configuration (configure)` with `KOMODO_API_SECRET is required` (or another variable) | The variable is missing, empty, or invalid in the launched process. Set it in the server’s private environment file and restart the container. |
 | `authentication (GetVersion)`: “Core rejected authentication; check the API key, secret, and enabled user.” | HTTP 401. The key and secret do not match, were deleted, or belong to a disabled user. |
 | Tool result `kind: permission_denied`: “Core denied access; grant the user the required resource read permission.” | Core refused this resource. Grant the identity the needed level (Read for inspection, Execute for operations, Write for configuration). |
 | `list_stacks` succeeds with an empty `items` list | If you requested a later page, retry with `page: 0` and the same `page_size`. If the first page is empty and you expected a Stack, check the account’s Read access to it in Core. |
@@ -56,7 +55,7 @@ Stdio uses the child process launched by the client. For HTTP, a `401` from `/mc
 
 ## Version compatibility
 
-After MCP initialization, compare `result.serverInfo.version` with the release you installed. For {INSTALLATION_RELEASE_TAG}, expect <code>{INSTALLATION_RELEASE_TAG.slice(1)}</code>. If the versions differ, check the executable path your stdio client launches or the image reference used by your Compose service, then restart and reconnect.
+After MCP initialization, compare `result.serverInfo.version` with the release you installed. For {INSTALLATION_RELEASE_TAG}, expect <code>{INSTALLATION_RELEASE_TAG.slice(1)}</code>. If the versions differ, check the image digest in the stdio arguments or Compose environment, then restart and reconnect.
 
 komodo-mcp is built against `komodo_client` {KOMODO_CLIENT_VERSION}, and its fixtures represent Komodo Core {KOMODO_CLIENT_VERSION}. Startup records the version Core reports but does not refuse other versions, and compatibility with them is not claimed. If Core is a different version and tools fail with `invalid_response` (malformed or incompatible data) or unexpected `upstream` errors, check the version first. `invalid_response (GetVersion)` means the version reply itself was not valid. See [Compatibility](/getting-started/compatibility/).
 
