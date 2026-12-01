@@ -64,7 +64,7 @@ python3 verified-source/scripts/stable_evidence.py verify-oci --directory . \
   --amd64 "$(platform_digest amd64)" --arm64 "$(platform_digest arm64)"
 ```
 
-The output identifies the signing workflow, Actions run and attempt, revision, and all three OCI digests. Reuse the verified index digest in a pin such as `ghcr.io/enthouan/komodo-mcp@sha256:…`. To verify a mirror, repeat the raw index inspection against its versioned tag and pass its observed digests to the same verifier.
+The output identifies the signing workflow, Actions run and attempt, revision, and all three OCI digests. Reuse the verified index digest in a pin such as `ghcr.io/enthouan/komodo-mcp@sha256:…`. To verify the Docker Hub image, repeat the raw index inspection against its versioned tag and pass its observed digests to the same verifier.
 
 ## Maintainer runbook
 

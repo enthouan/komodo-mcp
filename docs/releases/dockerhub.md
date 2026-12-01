@@ -1,8 +1,8 @@
-# Docker Hub release mirror
+# Docker Hub publishing
 
 The manual release publisher builds the GitHub Release and promotes the tested image to GHCR.
-The Docker Hub workflow starts from its independently verified index digest. A mirror failure
-can be recovered on its own. The first production copy is for v1.0.0.
+The Docker Hub workflow publishes that image by its verified index digest, starting with
+v1.0.0. If publishing to Docker Hub fails, you can retry it independently.
 
 | Tag or pin | Meaning |
 | --- | --- |
@@ -14,7 +14,7 @@ can be recovered on its own. The first production copy is for v1.0.0.
 ## Enable the writer
 
 1. Sign in to Docker Hub as the owner of `enthouan`. Create or confirm the public `komodo-mcp` repository and check the namespace and repository name in its settings. Confirm the public [repository metadata](https://hub.docker.com/v2/namespaces/enthouan/repositories/komodo-mcp) independently while signed out. An anonymous 404 requires owner inspection. To enforce the version-pin policy in Hub, select **Specific tags are immutable** and match version tags with `^[0-9]+[.][0-9]+[.][0-9]+([-_].*)?$`. This leaves `latest` mutable. [Docker Hub tag settings](https://docs.docker.com/docker-hub/repos/manage/hub-images/immutable-tags/).
-2. Create a dedicated mirror token with repository Read and Write. Exclude Delete and unrelated access. Use repository-scoped access where available. For a personal namespace, a dedicated collaborator granted access only to this repository limits the reach of its personal access token. Enter the token privately in the `DOCKERHUB_TOKEN` secret of the `dockerhub` GitHub environment. Set the environment variable `DOCKERHUB_USERNAME` to the collaborator login when using one. It defaults to the namespace owner, `enthouan`; a personal token inherits its account's repository access within its selected permissions. [Docker token settings](https://docs.docker.com/security/access-tokens/personal-access-tokens/).
+2. Create a dedicated Docker Hub publishing token with repository Read and Write. Exclude Delete and unrelated access. Use repository-scoped access where available. For a personal namespace, a dedicated collaborator granted access only to this repository limits the reach of its personal access token. Enter the token privately in the `DOCKERHUB_TOKEN` secret of the `dockerhub` GitHub environment. Set the environment variable `DOCKERHUB_USERNAME` to the collaborator login when using one. It defaults to the namespace owner, `enthouan`; a personal token inherits its account's repository access within its selected permissions. [Docker token settings](https://docs.docker.com/security/access-tokens/personal-access-tokens/).
 3. In the upstream repository's [environment settings](https://github.com/enthouan/komodo-mcp/settings/environments), check that `dockerhub` restricts deployments to protected branches, requires the maintainer's review and disables admin bypass. The dispatch accepts only `main`. Reserve changes to the version and latest tags for this serialized workflow. Registry tag writes lack a cross-client compare-and-swap.
 
 ## Preview or recover
@@ -25,7 +25,7 @@ verified GHCR index digest and two platform digests on the release issue. Set `v
 Actions write access to dispatch the workflow.
 
 ```sh
-python3 scripts/release.py mirror --version "$version" --commit "$revision" \
+python3 scripts/release.py dockerhub --version "$version" --commit "$revision" \
   --receipt target/release-publication.json
 ```
 
@@ -80,6 +80,6 @@ list tools and perform a bounded `list_stacks` against disposable Core. Record t
 that ran, guide URL, client, expected inventory and cleanup on #52 and link that record to
 #153. Shut down with `docker compose down` and discard the temporary configuration.
 
-Publish the [overview draft](docker-hub-overview.md) after filling its digest from read-back.
+Publish the [overview draft](dockerhub-overview.md) after filling its digest from read-back.
 Inspect the public overview, exact tag, latest tag, version-matched source and legal links
 signed out. Activate the verified Hub links on the website and check them from the live guide.

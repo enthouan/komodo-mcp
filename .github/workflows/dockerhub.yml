@@ -1,11 +1,11 @@
-name: Docker Hub mirror
+name: dockerhub
 
 on:
   pull_request:
     paths:
       - '.github/actions/setup-regctl/**'
-      - '.github/workflows/docker-hub-mirror.yml'
-      - 'scripts/*mirror*.py'
+      - '.github/workflows/dockerhub.yml'
+      - 'scripts/*dockerhub*.py'
   workflow_dispatch:
     inputs:
       tag:
@@ -34,9 +34,9 @@ permissions:
   attestations: read
 
 env:
-  MIRROR_TAG: ${{ inputs.tag }}
-  MIRROR_REVISION: ${{ inputs.revision }}
-  MIRROR_DIGEST: ${{ inputs.digest }}
+  DOCKERHUB_TAG: ${{ inputs.tag }}
+  DOCKERHUB_REVISION: ${{ inputs.revision }}
+  DOCKERHUB_DIGEST: ${{ inputs.digest }}
 
 jobs:
   fixtures:
@@ -47,7 +47,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-regctl
-      - run: python3 -m unittest discover -s scripts -p 'test_dockerhub_mirror.py' -v
+      - run: python3 -m unittest discover -s scripts -p 'test_dockerhub.py' -v
 
   preview:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'enthouan/komodo-mcp' && github.ref == 'refs/heads/main'
@@ -66,10 +66,10 @@ jobs:
           TAG_OBJECT: ${{ inputs.tag_object }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 scripts/dockerhub_mirror.py preview \
-            --tag "$MIRROR_TAG" --revision "$MIRROR_REVISION" --digest "$MIRROR_DIGEST" --tag-object "$TAG_OBJECT"
+          python3 scripts/dockerhub.py preview \
+            --tag "$DOCKERHUB_TAG" --revision "$DOCKERHUB_REVISION" --digest "$DOCKERHUB_DIGEST" --tag-object "$TAG_OBJECT"
 
-  mirror:
+  publish:
     needs: preview
     if: inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'enthouan/komodo-mcp'
     environment: dockerhub
@@ -92,5 +92,5 @@ jobs:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           PREVIEW_TAG_OBJECT: ${{ needs.preview.outputs.tag_object }}
         run: |
-          python3 scripts/dockerhub_mirror.py write --tag "$MIRROR_TAG" --revision "$MIRROR_REVISION" \
-            --digest "$MIRROR_DIGEST" --tag-object "$PREVIEW_TAG_OBJECT"
+          python3 scripts/dockerhub.py publish --tag "$DOCKERHUB_TAG" --revision "$DOCKERHUB_REVISION" \
+            --digest "$DOCKERHUB_DIGEST" --tag-object "$PREVIEW_TAG_OBJECT"

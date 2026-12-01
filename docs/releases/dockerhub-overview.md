@@ -4,8 +4,8 @@ Komodo MCP connects an MCP client to your Komodo Core instance. Use its read-onl
 inventory tools to list stacks visible to a dedicated Core account. For a containerized
 client connection, follow the [authenticated Compose guide](https://komodo-mcp.com/docs/container/).
 
-This is the maintainer's mirror of the multi-platform GHCR release for Linux amd64
-and arm64. Exact version tags are immutable. The latest tag tracks the newest eligible
+Docker Hub and GHCR serve the same release image for Linux amd64 and arm64.
+Exact version tags are immutable. The latest tag tracks the newest eligible
 stable release. Pin the index digest when deploying.
 
 ```sh

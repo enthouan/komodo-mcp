@@ -1,4 +1,4 @@
-"""Anonymous OCI graph inspection for the Docker Hub mirror."""
+"""Anonymous OCI graph inspection for Docker Hub publishing."""
 
 import hashlib
 import json
@@ -30,7 +30,7 @@ def repository_public():
     with request.urlopen(url, timeout=30) as response:
         item = json.load(response)
     check(item["namespace"] == "enthouan" and item["name"] == "komodo-mcp" and item["is_private"] is False,
-          "confirm the public Docker Hub repository before mirroring")
+          "confirm the public Docker Hub repository before publishing")
 
 
 class Reader:
@@ -43,7 +43,7 @@ class Reader:
         elif image == DESTINATION:
             self.host, self.service, self.auth = "registry-1.docker.io", "registry.docker.io", "https://auth.docker.io/token"
         else:
-            raise ValueError("unexpected mirror registry")
+            raise ValueError("unexpected registry for Docker Hub publishing")
         self.token = None
 
     def open(self, kind, reference):
@@ -143,7 +143,7 @@ def graph(reader, identifier, version, revision):
     def walk(raw, key):
         if key in seen:
             return
-        check(len(seen) < 512, "oversized mirror graph")
+        check(len(seen) < 512, "oversized OCI graph")
         seen[key] = len(raw)
         node = json.loads(raw)
         if "subject" in node:
