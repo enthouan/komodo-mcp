@@ -114,6 +114,11 @@ import VerifySetup from "./VerifySetup.astro";
 </script>
 
 <style>
+  [data-client-setups] :global([role="tablist"]) {
+    flex-wrap: wrap;
+    row-gap: 0.375rem;
+  }
+
   .client-anchor-targets {
     position: relative;
     height: 0;

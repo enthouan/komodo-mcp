@@ -53,6 +53,22 @@ it("publishes every registered tool with its grants, effect hints and complete s
   }
 });
 
+it("separates discovery grants from the grants to apply a nonempty Build or Schedule update", async () => {
+  for (const [name, guide] of [
+    ["apply_build_update", "/docs/builds/#scope-and-minimum-permissions"],
+    ["apply_schedule_update", "/docs/schedules/#preview-and-apply"],
+  ] as const) {
+    const { document } = await readRoute(`/${toolPageId(name)}/`);
+    const text = normalizedText(document);
+    expect(text).toContain("To expose this tool in tools/list, enable KOMODO_ALLOW_CONFIGURATION_EDIT=true.");
+    expect(text).toContain("Applying a nonempty patch also requires KOMODO_ALLOW_OPERATE=true");
+    expect(anchorHrefs(document)).toContain(guide);
+  }
+  const { document } = await readRoute("/reference/tools/list_stacks/");
+  expect(normalizedText(document)).toContain("The default local grants allow this tool to appear in tools/list.");
+  expect(normalizedText(document)).not.toContain("Applying a nonempty patch");
+});
+
 it("previews the actual category counts and tools on the homepage", async () => {
   const { document } = await readRoute("/");
   const preview = required(elements(document, (el) => attribute(el, "data-catalog-preview") !== undefined)[0], "homepage catalog preview");

@@ -32,6 +32,20 @@ test("keyboard users can skip to content and see focus", async ({ page }) => {
   await expect(focused).toHaveCSS("outline-width", "3px");
 });
 
+test("keyboard-selected client tabs stay fully visible with enlarged text", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 450 });
+  await gotoLoaded(page, "/getting-started/clients/#codex");
+  await page.addStyleTag({ content: "html { font-size: 200%; }" });
+  const tabs = page.locator("[data-client-setups]").getByRole("tab");
+  await tabs.first().focus();
+  for (const [index, tab] of (await tabs.all()).entries()) {
+    if (index > 0) await page.keyboard.press("ArrowRight");
+    await expect(tab).toBeFocused();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    await expect(tab).toBeInViewport({ ratio: 1 });
+  }
+});
+
 test("installation choices are named and keyboard navigable", async ({ page }) => {
   await gotoLoaded(page, "/getting-started/");
   const native = page.locator('main p a[href="#native-stdio"]').first();

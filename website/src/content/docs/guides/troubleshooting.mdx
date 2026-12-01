@@ -43,7 +43,7 @@ Stdio uses the child process launched by the client. For HTTP, a `401` from `/mc
 | `configuration (configure)` with `KOMODO_API_SECRET is required` (or another variable) | The variable is missing, empty, or invalid in the launched process. Set it in the client's server environment. |
 | `authentication (GetVersion)`: “Core rejected authentication; check the API key, secret, and enabled user.” | HTTP 401. The key and secret do not match, were deleted, or belong to a disabled user. |
 | Tool result `kind: permission_denied`: “Core denied access; grant the user the required resource read permission.” | Core refused this resource. Grant the identity the needed level (Read for inspection, Execute for operations, Write for configuration). |
-| `list_stacks` succeeds with an empty `items` list | Not an error: the identity can read no Stacks. Check Read grants, groups, and base permissions in Komodo. |
+| `list_stacks` succeeds with an empty `items` list | If you requested a later page, retry with `page: 0` and the same `page_size`. If the first page is empty and you expected a Stack, check the account’s Read access to it in Core. |
 | Tool result `kind: not_found` | No exact visible match. Names are case-sensitive; list the family and retry with a current ID. Missing and invisible resources look the same. |
 
 ## Core reachability (DNS, network, TLS)
