@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preview or recover the secondary Docker Hub tags from an independently verified release."""
+"""Preview or publish Docker Hub tags from an independently verified GHCR release."""
 
 import argparse
 import json
@@ -12,7 +12,7 @@ import tempfile
 import time
 
 from container_release import INDEX, REPOSITORY, check, describe, digest, public_ref
-from mirror_registry import DESTINATION, SOURCE, Missing, Reader, graph, repository_public, tag_digest
+from dockerhub_registry import DESTINATION, SOURCE, Missing, Reader, graph, repository_public, tag_digest
 from release import Git, GitHub, find_release, stable_policy, verify_latest, version_info
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,11 +44,11 @@ def equivalent(source, target):
     raise ValueError("destination graph differs from GHCR")
 
 
-class Mirror:
+class DockerHubPublisher:
     def __init__(self, args, directory):
         self.version, self.revision, self.identifier = args.tag[1:], args.revision, args.digest
         self.hub_tag = public_ref(self.version).rsplit(":", 1)[1][1:]
-        check(version_info(self.version)[0] >= (1, 0, 0), "0.x backfill is outside the stable mirror")
+        check(version_info(self.version)[0] >= (1, 0, 0), "Docker Hub publishing starts at v1.0.0")
         check(re.fullmatch(r"[a-f0-9]{40}", self.revision) and digest(self.identifier), "invalid source identity")
         self.git, self.github = Git(ROOT), GitHub()
         self.directory = directory
@@ -91,7 +91,7 @@ class Mirror:
         if self.version != "1.0.0":
             baseline = tag_digest(self.hub, "1.0.0")
             check(baseline and baseline == tag_digest(self.source, "v1.0.0"),
-                  "first complete the verified v1.0.0 mirror before later versions")
+                  "publish and verify v1.0.0 on Docker Hub before later versions")
 
     def source_graph(self):
         check(tag_digest(self.source, "v" + self.hub_tag) == self.identifier,
@@ -126,7 +126,7 @@ class Mirror:
                 if tag_digest(self.source, tag) == current and tag_digest(self.hub, tag[1:]) == current:
                     break
             else:
-                raise ValueError("latest does not identify a known older mirrored release")
+                raise ValueError("latest does not identify an older release published to Docker Hub")
         return current, True
 
     def writer(self, *args, data=None):
@@ -148,66 +148,66 @@ class Mirror:
         self.writer("manifest", "put", DESTINATION + ":latest", "--content-type", INDEX, data=raw)
 
 
-def reconcile(mirror, write):
-    mirror.check_first_version()
-    source = mirror.source_graph()
-    exact = mirror.exact()
+def reconcile(publisher, write):
+    publisher.check_first_version()
+    source = publisher.source_graph()
+    exact = publisher.exact()
     try:
-        identity = mirror.checked_destination(source)
+        identity = publisher.checked_destination(source)
         copy = False
     except Missing:
         copy = True
-    latest, advance = mirror.latest()
-    plan = {"tag": "v" + mirror.version, "revision": mirror.revision, "tag_object": mirror.tag_object,
-            "source": SOURCE, "verified_source": source, "destination": DESTINATION, "exact_tag": mirror.hub_tag,
+    latest, advance = publisher.latest()
+    plan = {"tag": "v" + publisher.version, "revision": publisher.revision, "tag_object": publisher.tag_object,
+            "source": SOURCE, "verified_source": source, "destination": DESTINATION, "exact_tag": publisher.hub_tag,
             "current_exact": exact, "current_latest": latest, "copy_or_repair_exact": copy, "advance_latest": advance}
     print(json.dumps(plan, indent=2), flush=True)
     if not write:
         return plan
     if copy or advance:
-        mirror.login()
+        publisher.login()
     if copy:
-        mirror.release_state()
+        publisher.release_state()
         try:
-            identity = mirror.checked_destination(source)
+            identity = publisher.checked_destination(source)
         except Missing:
-            identity = readback(mirror.copy, lambda: mirror.checked_destination(source))
-    mirror.verify_evidence(identity)
-    raw = mirror.hub.manifest(mirror.hub_tag)
-    check(describe(raw) == mirror.identifier, "immutable tag changed before latest decision")
-    current, advance_now = mirror.latest()
+            identity = readback(publisher.copy, lambda: publisher.checked_destination(source))
+    publisher.verify_evidence(identity)
+    raw = publisher.hub.manifest(publisher.hub_tag)
+    check(describe(raw) == publisher.identifier, "immutable tag changed before latest decision")
+    current, advance_now = publisher.latest()
     if advance_now:
-        check(advance and current == latest, "latest state changed; preview the mirror again")
+        check(advance and current == latest, "latest state changed; preview Docker Hub publishing again")
 
         def checked_latest():
-            observed = tag_digest(mirror.hub, "latest")
+            observed = tag_digest(publisher.hub, "latest")
             if observed == current:
                 raise Missing("latest update has not appeared")
-            check(observed == mirror.identifier, "unexpected latest digest after write")
+            check(observed == publisher.identifier, "unexpected latest digest after write")
             return observed
 
-        current = readback(lambda: mirror.put_latest(raw), checked_latest)
-    print(json.dumps({"verified_hub": identity, "latest": current, "exact_tag": mirror.hub_tag}, indent=2))
+        current = readback(lambda: publisher.put_latest(raw), checked_latest)
+    print(json.dumps({"verified_hub": identity, "latest": current, "exact_tag": publisher.hub_tag}, indent=2))
     return plan
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["preview", "write"])
+    parser.add_argument("mode", choices=["preview", "publish"])
     parser.add_argument("--tag", required=True)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--digest", required=True)
     parser.add_argument("--tag-object", help="original annotated tag object from the preview")
     args = parser.parse_args()
     check(args.tag.startswith("v"), "expected a v-prefixed release tag")
-    if args.mode == "write":
+    if args.mode == "publish":
         check(args.tag_object and re.fullmatch("[0-9a-f]{40}", args.tag_object), "writer requires preview tag object")
     with tempfile.TemporaryDirectory(prefix="komodo-hub-") as directory:
-        mirror = Mirror(args, Path(directory))
-        mirror.release_state()
+        publisher = DockerHubPublisher(args, Path(directory))
+        publisher.release_state()
         repository_public()
-        mirror.download_evidence()
-        plan = reconcile(mirror, args.mode == "write")
+        publisher.download_evidence()
+        plan = reconcile(publisher, args.mode == "publish")
         if args.mode == "preview" and os.environ.get("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                 print("tag_object=" + plan["tag_object"], file=out)

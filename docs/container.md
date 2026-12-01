@@ -81,5 +81,5 @@ atomic create-if-absent guarantee across independent publishers. A private
 package or a registry access failure requires a successful anonymous
 verification before the release is complete.
 
-Maintainers can prepare and recover the secondary registry using the
-[Docker Hub mirror runbook](releases/docker-hub-mirror.md).
+To preview, publish, or retry a Docker Hub release, follow the
+[Docker Hub publishing runbook](releases/dockerhub.md).
