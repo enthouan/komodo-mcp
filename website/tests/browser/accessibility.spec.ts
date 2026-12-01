@@ -32,17 +32,20 @@ test("keyboard users can skip to content and see focus", async ({ page }) => {
   await expect(focused).toHaveCSS("outline-width", "3px");
 });
 
-test("keyboard-selected client tabs stay fully visible with enlarged text", async ({ page }) => {
-  const tabs = page.locator("[data-client-setups]").getByRole("tab");
-  for (const width of [640, 320]) {
+for (const width of [320, 640]) {
+  test(`keyboard-selected client tabs stay fully visible with enlarged text at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 450 });
-    await gotoLoaded(page, "/getting-started/clients/");
-    await page.addStyleTag({ content: "html { font-size: 200%; }" });
-    await page.goto("/getting-started/clients/#opencode");
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 30 } });
+    await gotoLoaded(page, "/getting-started/clients/#opencode");
     await expect(page.locator("html")).toHaveCSS("font-size", "32px");
+    const tabs = page.locator("[data-client-setups]").getByRole("tab");
     const linkedTab = page.getByRole("tab", { name: "OpenCode", exact: true });
     await expect(linkedTab).toHaveAttribute("aria-selected", "true");
     await expect(linkedTab).toBeInViewport({ ratio: 1 });
+    const fragment = linkedTab.locator("#opencode");
+    await expect(fragment).toHaveCount(1);
+    expect(await fragment.boundingBox()).toEqual(await linkedTab.boundingBox());
     await linkedTab.focus();
     await page.keyboard.press("Home");
     for (const [index, tab] of (await tabs.all()).entries()) {
@@ -51,8 +54,8 @@ test("keyboard-selected client tabs stay fully visible with enlarged text", asyn
       await expect(tab).toHaveAttribute("aria-selected", "true");
       await expect(tab).toBeInViewport({ ratio: 1 });
     }
-  }
-});
+  });
+}
 
 test("installation choices are named and keyboard navigable", async ({ page }) => {
   await gotoLoaded(page, "/getting-started/");

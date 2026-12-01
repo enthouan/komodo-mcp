@@ -220,7 +220,9 @@ test.describe("without JavaScript", () => {
   });
 
   test("client setup shows every recipe", async ({ page }) => {
-    await page.goto("/getting-started/clients/");
+    await page.setViewportSize({ width: 360, height: 900 });
+    await page.goto("/getting-started/clients/#opencode");
+    await expect(page.getByRole("heading", { name: "OpenCode", exact: true })).toBeInViewport({ ratio: 1 });
     const setups = page.locator("[data-client-setups]");
     await expect(setups.locator(':scope > starlight-tabs[data-sync-key="mcp-client"]')).toBeHidden();
     const fallbacks = setups.locator('section[aria-labelledby^="no-script-"]');
