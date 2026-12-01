@@ -2,14 +2,20 @@
 import { Icon } from "@astrojs/starlight/components";
 import { CATALOG_CATEGORIES, CATALOG_ENTRIES } from "../data/catalog-search.js";
 
-// Prefer short names when choosing examples so each row stays readable on a phone.
-const groups = ["stack", "deployment", "server", "build", "resource_sync"].map((id) => {
+const groups = [
+  { id: "stack", samples: ["list_stacks", "get_stack", "stack_diagnose", "get_stack_logs"] },
+  { id: "deployment", samples: ["list_deployments", "get_deployment", "get_deployment_logs", "preview_deployment_scale"] },
+  { id: "server", samples: ["list_servers", "get_server", "preview_server_create", "preview_server_update"] },
+  { id: "build", samples: ["list_builds", "get_build", "list_builders", "get_builder"] },
+  { id: "resource_sync", samples: ["list_resource_syncs", "get_resource_sync", "get_resource_sync_pending", "review_resource_sync_pending"] },
+].map(({ id, samples }) => {
   const category = CATALOG_CATEGORIES.find((category) => category.id === id);
   if (!category) throw new Error(`Unknown preview category: ${id}`);
-  const tools = CATALOG_ENTRIES.filter((entry) => entry.category === id)
-    .map((entry) => entry.name)
-    .sort((a, b) => a.length - b.length || a.localeCompare(b, "en"));
-  return { ...category, tools };
+  const names = CATALOG_ENTRIES.filter((entry) => entry.category === id).map((entry) => entry.name);
+  for (const sample of samples) {
+    if (!names.includes(sample)) throw new Error(`Unknown tool ${sample} in preview category ${id}`);
+  }
+  return { ...category, samples, count: names.length };
 });
 ---
 
@@ -30,19 +36,19 @@ const groups = ["stack", "deployment", "server", "build", "resource_sync"].map((
       <span>{CATALOG_ENTRIES.length} tools loaded from the project catalog</span>
     </p>
     <dl>
-      {groups.map(({ label, id, tools }) => (
+      {groups.map(({ label, id, samples, count }) => (
         <div data-catalog-preview-row data-category={id}>
           <dt><a href={`/reference/tools/?category=${id}#built-in-tools`}>{label}</a></dt>
           <dd>
-            <strong>{tools.length}</strong>{" "}
-            {tools.slice(0, 4).join(", ")}{tools.length > 4 && ", …"}
+            <strong>{count}</strong>{" "}
+            {samples.join(", ")}{count > samples.length && ", …"}
           </dd>
         </div>
       ))}
     </dl>
   </div>
   <figcaption>
-    This preview uses the server’s static tool catalog. Your local grants and tool selection
+    Showing {groups.length} of {CATALOG_CATEGORIES.length} categories. Your local grants and tool selection
     determine which tools your client discovers.
   </figcaption>
 </figure>

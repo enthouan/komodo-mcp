@@ -29,6 +29,7 @@ export const WEBSITE_ROUTES = [
   "/reference/",
   "/reference/configuration/",
   "/reference/tools/",
+  "/reference/tool-contracts/",
   "/reference/contributing/",
   "/reference/reporting-issues/",
 ] as const;

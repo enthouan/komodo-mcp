@@ -9,6 +9,7 @@ export interface ClientSetup {
   description: string;
   configLocation: string;
   configTitle: string;
+  httpSection: string;
   language: RecipeLanguage;
   code: string;
   reload: string;
@@ -23,12 +24,12 @@ export interface ClientSetup {
 export const EXECUTABLE_PLACEHOLDER = "/absolute/path/to/komodo-mcp";
 
 export const VERIFY_PROMPT =
-  "List the stacks I can access in Komodo and show their current status. Use list_stacks and do not change anything.";
+  "Use list_stacks once with page 0 and page_size 1. Show me the Stack’s name and state. Do not change anything.";
 
 export const VERIFY_EXPECTED =
-  "Approve only list_stacks. It is read-only, needs no arguments, and returns one page of the Stacks your Core identity can read, each with its stable ID, state, and active target. Follow next_page with the same page_size until has_more is false. An empty list is a successful result when that identity can read no Stacks.";
+  "Approve the single list_stacks call. Expect up to one Stack that your Core account can read. Check its name and state against Core. An empty list is a successful read when the account has no visible Stacks.";
 
-/** Actual structuredContent returned by list_stacks({"page_size": 2}) from the repository's synthetic mock Core. */
+/** Example first page using the inventory in the repository’s synthetic mock Core. */
 export const VERIFY_EXAMPLE = `{
   "items": [
     {
@@ -42,24 +43,23 @@ export const VERIFY_EXAMPLE = `{
         "name": "fixture-server"
       },
       "service_count": 2
-    },
-    {
-      "id": "000000000000000000000004",
-      "name": "beta-other",
-      "template": false,
-      "state": "running",
-      "target": {
-        "kind": "server",
-        "id": "000000000000000000000009",
-        "name": "other-server"
-      },
-      "service_count": 2
     }
   ],
   "page": 0,
-  "page_size": 2,
+  "page_size": 1,
   "has_more": true,
   "next_page": 1
+}`;
+
+// Claude Code and the VS Code Copilot harness both accept this portable HTTP configuration.
+export const PORTABLE_HTTP_CONFIG = `{
+  "mcpServers": {
+    "komodo": {
+      "type": "http",
+      "url": "http://127.0.0.1:3000/mcp",
+      "headers": {"Authorization": "Bearer \${KOMODO_MCP_BEARER}"}
+    }
+  }
 }`;
 
 const STARTER_ENV = {
@@ -88,6 +88,7 @@ export const CLIENT_SETUPS = [
       "Codex reads MCP servers from config.toml. env_vars forwards the already exported Core connection values without writing them into the file.",
     configLocation: "Add these tables to ~/.codex/config.toml (or .codex/config.toml in a trusted project).",
     configTitle: "~/.codex/config.toml",
+    httpSection: "codex-over-http",
     language: "toml",
     code: `[mcp_servers.komodo]
 command = "${EXECUTABLE_PLACEHOLDER}"
@@ -112,6 +113,7 @@ ${Object.entries(STARTER_ENV).map(([name, value]) => `${name} = "${value}"`).joi
     configLocation:
       "Export the three Core variables, then create .mcp.json at the project root. Claude Code asks you to approve project-scoped servers.",
     configTitle: ".mcp.json",
+    httpSection: "claude-code-and-vs-code-over-http",
     language: "json",
     code: `{
   "mcpServers": {
@@ -150,6 +152,7 @@ ${jsonEnvironment(
     configLocation:
       "Open Settings → Developer → Edit Config and merge this entry into claude_desktop_config.json without removing other servers.",
     configTitle: "claude_desktop_config.json",
+    httpSection: "claude-desktop-over-https",
     language: "json",
     code: `{
   "mcpServers": {
@@ -185,8 +188,9 @@ ${jsonEnvironment(
     description:
       "VS Code's Copilot harness reads the portable mcpServers format and expands ${NAME} references in a stdio server's command, args, and env.",
     configLocation:
-      "Merge this entry into ~/.copilot/mcp-config.json ($COPILOT_HOME/mcp-config.json when set), or add it with MCP: Add Server → Global.",
+      "Merge this entry into ~/.copilot/mcp-config.json ($COPILOT_HOME/mcp-config.json when set), or add it with MCP: Add Server → Global → Copilot Global.",
     configTitle: "~/.copilot/mcp-config.json",
+    httpSection: "claude-code-and-vs-code-over-http",
     language: "json",
     code: `{
   "mcpServers": {
@@ -225,6 +229,7 @@ ${jsonEnvironment(
     configLocation:
       "Merge this into the project's opencode.jsonc, or add the server with opencode mcp add --global for every project.",
     configTitle: "opencode.jsonc",
+    httpSection: "opencode-over-http",
     language: "jsonc",
     code: `{
   "$schema": "https://opencode.ai/config.json",

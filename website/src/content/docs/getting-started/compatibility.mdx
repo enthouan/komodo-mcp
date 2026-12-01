@@ -20,7 +20,7 @@ A reviewed configuration records the client's setup syntax. Initialization and d
     {CLIENT_SETUPS.map((client) => (
       <tr>
         <td><a href={`/getting-started/clients/#${client.key}`}>{client.label}</a></td>
-        <td>Reviewed <time datetime={client.reviewed}>{client.reviewed}</time></td>
+        <td>Native stdio reviewed <time datetime={client.reviewed}>{client.reviewed}</time></td>
         <td>Not recorded</td>
         <td>Not recorded</td>
       </tr>
@@ -39,6 +39,8 @@ A reviewed configuration records the client's setup syntax. Initialization and d
     </tr>
   </tbody>
 </table>
+
+The [HTTP client settings](/getting-started/clients/#streamable-http) were checked against the linked client documentation on November 30, 2026. The named clients have no recorded HTTP first-read results.
 
 The `komodo-mcp-disposable-candidate` 1 client exercised native stdio and authenticated Streamable HTTP against running Core and Periphery 2.3.2 on Linux x86-64. The `komodo-inventory-benchmark` 1 client checked seven live Stacks over stdio on Intel macOS. [Exact packages, protocols and workflows](/docs/v0-9-0-compatibility/)
 

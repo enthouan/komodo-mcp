@@ -85,7 +85,7 @@ First time connecting? [Prepare a scoped Core account and API key](/getting-star
   <LinkCard title="All compatibility evidence" description="See which client configurations were reviewed and which setups completed discovery and a read." href="/getting-started/compatibility/" data-client-icon="evidence" />
 </CardGrid>
 
-For a client that connects to a URL, follow the [authenticated HTTP setup](/getting-started/#docker-compose). The [client setup guide](/getting-started/clients/) covers configuration files and version-specific instructions.
+Already running the Compose service? [Connect your client over HTTP](/getting-started/clients/#streamable-http). To start the service for the first time, follow the [Compose setup](/getting-started/#docker-compose).
 
 <Aside type="caution" title="Before approving a change">
   Confirm the Core instance, the Stack ID and the proposed action. A deploy uses the Stack’s saved configuration. Keep the update ID from the receipt so you can check the outcome if the client disconnects.
@@ -127,12 +127,12 @@ To try these workflows after the three-tool setup, add the tools shown below to 
 
 ## One canonical, searchable tool catalog
 
-Search by name, purpose or input, or narrow the list by category and behavior. Choose **Stacks** to find tools for that resource, then use the behavior filter to see which ones only read from Core. Each tool links to its schemas, required grants and effects.
+Search by name, purpose or input, then narrow the results by category and behavior. For a failed rollout, start with [read-only Stack tools](/reference/tools/?category=stack&behavior=read#built-in-tools) such as `stack_diagnose` and `get_stack_logs`. Open a tool to see its inputs, outputs, required grants and effects.
 
 <ToolCatalogPreview />
 
 <LinkButton href="/reference/tools/" variant="primary" icon="right-arrow">
-  Browse all {toolCount} tools
+  Browse the full catalog of {toolCount} tools
 </LinkButton>
 
 ## Know when to use it

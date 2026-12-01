@@ -64,18 +64,20 @@ interface InputSchema {
 
 function indexInputs(root: InputSchema) {
   const terms = new Set<string>();
-  const visited = new Set<InputSchema>();
+  const nestedInputs = new Set<string>();
+  const ancestors = new Set<InputSchema>();
 
-  function visit(node: InputSchema) {
-    if (visited.has(node)) return;
-    visited.add(node);
+  function visit(node: InputSchema, path: string) {
+    // The same definition can appear under several inputs. Stop only cycles on this path.
+    if (ancestors.has(node)) return;
+    ancestors.add(node);
     if (node.$ref) {
       const name = node.$ref.slice("#/$defs/".length);
       const definition = root.$defs?.[name];
       if (!node.$ref.startsWith("#/$defs/") || !definition) {
         throw new Error(`Unresolved catalog input reference ${node.$ref}`);
       }
-      visit(definition);
+      visit(definition, path);
     }
     if (node.description) terms.add(node.description);
     if (typeof node.const === "string") terms.add(node.const);
@@ -84,17 +86,20 @@ function indexInputs(root: InputSchema) {
     }
     for (const [name, field] of Object.entries(node.properties ?? {})) {
       terms.add(name);
-      visit(field);
+      const fieldPath = path ? `${path}.${name}` : name;
+      if (path) nestedInputs.add(fieldPath);
+      visit(field, fieldPath);
     }
-    if (node.items) visit(node.items);
-    if (typeof node.additionalProperties === "object") visit(node.additionalProperties);
+    if (node.items) visit(node.items, `${path}[]`);
+    if (typeof node.additionalProperties === "object") visit(node.additionalProperties, `${path}.*`);
     for (const branch of [...(node.oneOf ?? []), ...(node.anyOf ?? []), ...(node.allOf ?? [])]) {
-      visit(branch);
+      visit(branch, path);
     }
+    ancestors.delete(node);
   }
 
-  visit(root);
-  return { inputs: Object.keys(root.properties ?? {}), inputSearch: [...terms].join(" ") };
+  visit(root, "");
+  return { inputs: Object.keys(root.properties ?? {}), inputSearch: [...terms].join(" "), nestedInputs: [...nestedInputs] };
 }
 
 const catalog = registry as Catalog;

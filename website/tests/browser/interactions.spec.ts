@@ -43,6 +43,10 @@ test("search combines tool purpose and nested inputs with category and behavior"
   await category.selectOption("stack");
   await behavior.selectOption("write");
   await expect(result("apply_stack_create")).toBeVisible();
+  const createInput = catalog.locator('[data-tool-name="apply_stack_create"] [data-nested-inputs]');
+  const updateInput = catalog.locator('[data-tool-name="apply_stack_update"] [data-nested-inputs]');
+  await expect(createInput).toContainText("config.ignore_services");
+  await expect(updateInput).toContainText("patch.ignore_services");
   await expect(result("preview_stack_create")).toBeHidden();
   await expect(result("apply_stack_update")).toBeVisible();
   await expect(result("deploy_stack")).toBeHidden();
@@ -52,11 +56,15 @@ test("search combines tool purpose and nested inputs with category and behavior"
   await expect(behavior).toHaveValue("write");
   await expect(result("apply_stack_create")).toBeVisible();
 
+  await search.fill("patch.ignore_services");
+  await expect(updateInput).toBeVisible();
+  await expect(result("apply_stack_create")).toBeHidden();
   await category.selectOption("build");
   await expect(catalog.getByText(/no tools match/i)).toBeVisible();
   await expect(catalog.locator("[data-tool-card]").getByRole("link")).toHaveCount(0);
   await catalog.getByRole("button", { name: "Reset" }).click();
   await expect(search).toHaveValue("");
+  await expect(updateInput).toBeHidden();
   await expect(catalog.locator("[data-tool-card]").getByRole("link")).toHaveCount(Object.keys(TOOL_CATALOG.tools).length);
   await expect(page).toHaveURL((url) => !["q", "category", "behavior"].some((key) => url.searchParams.has(key)));
 
@@ -111,7 +119,16 @@ test("client tabs honor deep links and switch recipes", async ({ page }) => {
   );
   await page.keyboard.press("ArrowRight");
   await expect(selected).toHaveText("OpenCode");
-  await expect(page.locator('[data-client-setups] [role="tabpanel"]:visible')).toContainText("{env:KOMODO_API_KEY}");
+  await expect(panel).toContainText("{env:KOMODO_API_KEY}");
+  await panel.getByRole("link", { name: "Connect OpenCode over HTTP" }).click();
+  await expect(page).toHaveURL(/#opencode-over-http$/);
+  await expect(page.getByRole("heading", { name: "OpenCode over HTTP", exact: true })).toBeInViewport();
+  const http = page.locator("main pre").filter({ hasText: "Bearer {env:KOMODO_MCP_BEARER}" });
+  await expect(http).toHaveCount(1);
+  expect(JSON.parse(await http.innerText()).mcp.servers.komodo).toEqual({
+    type: "remote", url: "http://127.0.0.1:3000/mcp", oauth: false,
+    headers: { Authorization: "Bearer {env:KOMODO_MCP_BEARER}" },
+  });
 });
 
 test("the homepage guide reaches both installs and their first read", async ({ page }) => {
@@ -124,6 +141,7 @@ test("the homepage guide reaches both installs and their first read", async ({ p
     const start = page.locator(`h2#${anchor}`);
     await start.locator('xpath=following::p//a[@href="#verify-your-first-read"]').first().click();
     await expect(page).toHaveURL(/#verify-your-first-read$/);
+    await expect(page.locator("main blockquote")).toContainText("Use list_stacks once with page 0 and page_size 1");
     await expect(page.locator("main")).toContainText("result.structuredContent.items");
   }
 });
@@ -210,6 +228,11 @@ test.describe("without JavaScript", () => {
       await expect(page.getByRole("heading", { level: 3, name: label, exact: true })).toBeVisible();
     }
     await expect(fallbacks.filter({ hasText: "VS Code" })).toContainText("~/.copilot/mcp-config.json");
+    await fallbacks.getByRole("link", { name: "Connect VS Code over HTTP" }).click();
+    await expect(page).toHaveURL(/#claude-code-and-vs-code-over-http$/);
+    await expect(page.locator("main pre").filter({ hasText: "Bearer ${KOMODO_MCP_BEARER}" })).toBeVisible();
+    await expect(page.locator("main pre").filter({ hasText: "bearer_token_env_var" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Claude Desktop over HTTPS", exact: true })).toBeVisible();
   });
 
   test("the repository link shows the star without a count", async ({ page }) => {

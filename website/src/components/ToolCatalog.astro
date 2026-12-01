@@ -8,7 +8,7 @@ const groups = CATALOG_CATEGORIES.map((category) => ({
 }));
 ---
 
-<div class="tool-catalog not-content" data-tool-catalog>
+<div id="built-in-tools" class="tool-catalog not-content" data-tool-catalog>
   <form class="catalog-controls" role="search" aria-label="Tool catalog" autocomplete="off" hidden>
     <label>
       Search tools
@@ -37,7 +37,7 @@ const groups = CATALOG_CATEGORIES.map((category) => ({
   {groups.map(({ id, label, tools }) => (
     <section class="tool-group" data-tool-group aria-labelledby={`tool-group-${id}`}>
       <div class="group-heading">
-        <h3 id={`tool-group-${id}`}>{label}</h3>
+        <h2 id={`tool-group-${id}`} tabindex="-1">{label}</h2>
         <span data-group-count>{tools.length} {tools.length === 1 ? "tool" : "tools"}</span>
       </div>
       <ul role="list">
@@ -49,7 +49,7 @@ const groups = CATALOG_CATEGORIES.map((category) => ({
             data-behavior={tool.behavior}
             data-search={`${tool.name} ${tool.description} ${tool.inputSearch}`}
           >
-            <h4><a href={tool.href}><code>{tool.name}</code></a></h4>
+            <h3><a href={tool.href}><code>{tool.name}</code></a></h3>
             <div class="badges">
               <Badge size="small" text={tool.behavior === "read" ? "Read only" : "Writes data"} variant={tool.behavior === "read" ? "success" : "caution"} />
               {tool.behavior === "destructive" && <Badge size="small" text="Potentially destructive" variant="danger" />}
@@ -59,6 +59,11 @@ const groups = CATALOG_CATEGORIES.map((category) => ({
               <strong>Inputs</strong>
               {tool.inputs.length ? tool.inputs.map((name) => <code>{name}</code>) : <span>None</span>}
             </div>
+            {tool.nestedInputs.length > 0 && (
+              <div class="tool-inputs" data-nested-inputs={tool.nestedInputs.join("\n")} hidden>
+                <strong>Matching input</strong><code></code>
+              </div>
+            )}
           </li>
         ))}
       </ul>
@@ -83,29 +88,41 @@ const groups = CATALOG_CATEGORIES.map((category) => ({
     const empty = root.querySelector<HTMLElement>(".catalog-empty")!;
     const groups = Array.from(root.querySelectorAll<HTMLElement>("[data-tool-group]"), (section) => ({
       section,
+      tocItems: document.querySelectorAll<HTMLElement>(
+        `:is(starlight-toc, mobile-starlight-toc) li:has(> a[href="#${section.getAttribute("aria-labelledby")}"])`,
+      ),
       count: section.querySelector<HTMLElement>("[data-group-count]")!,
-      cards: Array.from(section.querySelectorAll<HTMLElement>("[data-tool-card]"), (card) => ({
-        card,
-        text: normalizeSearch(card.dataset.search!),
-      })),
+      cards: Array.from(section.querySelectorAll<HTMLElement>("[data-tool-card]"), (card) => {
+        const match = card.querySelector<HTMLElement>("[data-nested-inputs]");
+        const paths = (match?.dataset.nestedInputs?.split("\n") ?? []).map((path) => ({
+          path, search: normalizeSearch(path),
+        }));
+        return { card, text: normalizeSearch(card.dataset.search!), match, paths };
+      }),
     }));
     const total = groups.reduce((sum, group) => sum + group.cards.length, 0);
 
     function filterTools() {
       const query = normalizeSearch(search.value);
       let shown = 0;
-      for (const { section, cards, count } of groups) {
+      for (const { section, cards, count, tocItems } of groups) {
         let visible = 0;
-        for (const { card, text } of cards) {
+        for (const { card, text, match, paths } of cards) {
           const effect = card.dataset.behavior;
           const matchesCategory = !category.value || category.value === card.dataset.category;
           const matchesBehavior = !behavior.value || behavior.value === effect ||
             (behavior.value === "write" && effect === "destructive");
-          card.hidden = !(matchesCategory && matchesBehavior && text.includes(query));
+          const input = query ? paths.find((entry) => entry.search.includes(query)) : undefined;
+          card.hidden = !(matchesCategory && matchesBehavior && (text.includes(query) || input));
+          if (match) {
+            match.hidden = !input;
+            if (input) match.querySelector("code")!.textContent = input.path;
+          }
           if (!card.hidden) visible++;
         }
         shown += visible;
         section.hidden = visible === 0;
+        for (const item of tocItems) item.hidden = section.hidden;
         count.textContent = `${visible} ${visible === 1 ? "tool" : "tools"}`;
       }
       empty.hidden = shown > 0;
@@ -113,6 +130,11 @@ const groups = CATALOG_CATEGORIES.map((category) => ({
     }
 
     function restoreFromUrl() {
+      const moved = location.hash && document.getElementById(location.hash.slice(1));
+      if (moved instanceof HTMLAnchorElement && moved.closest("[data-catalog-related]")) {
+        location.replace(moved.href);
+        return;
+      }
       const params = new URLSearchParams(location.search);
       search.value = params.get("q") ?? "";
       for (const select of [category, behavior]) {
@@ -120,6 +142,14 @@ const groups = CATALOG_CATEGORIES.map((category) => ({
         select.value = Array.from(select.options).some((option) => option.value === value) ? value : "";
       }
       filterTools();
+      reflectUrl(new URL(location.href));
+    }
+
+    function reflectUrl(url: URL) {
+      if (url.hash && document.getElementById(url.hash.slice(1))?.closest<HTMLElement>("[data-tool-group]")?.hidden) {
+        url.hash = "built-in-tools";
+      }
+      if (url.href !== location.href) history.replaceState(history.state, "", url);
     }
 
     function update() {
@@ -130,7 +160,7 @@ const groups = CATALOG_CATEGORIES.map((category) => ({
         if (value) url.searchParams.set(control.name, value);
         else url.searchParams.delete(control.name);
       }
-      if (url.href !== location.href) history.replaceState(history.state, "", url);
+      reflectUrl(url);
     }
 
     form.addEventListener("submit", (event) => event.preventDefault());
@@ -224,11 +254,11 @@ const groups = CATALOG_CATEGORIES.map((category) => ({
     background: var(--sl-color-gray-7, var(--sl-color-gray-6));
   }
 
-  .group-heading h3,
-  h4,
+  .group-heading h2,
+  h3,
   p { margin: 0; }
 
-  .group-heading h3 { font-size: var(--sl-text-h4); }
+  .group-heading h2 { font-size: var(--sl-text-h4); }
   [data-group-count] { white-space: nowrap; }
   ul {
     display: grid;
@@ -244,12 +274,12 @@ const groups = CATALOG_CATEGORIES.map((category) => ({
     box-shadow: -1px 0 var(--sl-color-gray-5);
   }
 
-  h4 { font-size: var(--sl-text-base); }
-  h4 a { color: var(--sl-color-text-accent); }
+  h3 { font-size: var(--sl-text-base); }
+  h3 a { color: var(--sl-color-text-accent); }
   code { overflow-wrap: anywhere; }
 
   .badges,
-  .tool-inputs {
+  .tool-inputs:not([hidden]) {
     display: flex;
     align-items: baseline;
     flex-wrap: wrap;

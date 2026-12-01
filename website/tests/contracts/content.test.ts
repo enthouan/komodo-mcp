@@ -129,7 +129,7 @@ describe("installation and client accuracy", () => {
     expect(await repo(".github/workflows/ci.yml")).toContain("cargo build --locked --release --bin komodo-mcp");
   });
 
-  it("keeps every client recipe on stdio with the three starter tools, read-only grants and no literal credentials", () => {
+  it("keeps every native client recipe on stdio with the three starter tools, read-only grants and no literal credentials", () => {
     expect(CLIENT_SETUPS.map(({ key }) => key)).toEqual(["codex", "claude-code", "claude-desktop", "vscode", "opencode"]);
     for (const client of CLIENT_SETUPS) {
       expect(client.code, client.key).toContain(EXECUTABLE_PLACEHOLDER);
@@ -148,6 +148,7 @@ describe("installation and client accuracy", () => {
 
   it("makes listing stacks the first verification read", () => {
     expect(VERIFY_PROMPT).toContain("list_stacks");
+    expect(VERIFY_PROMPT).toMatch(/page 0 and page_size 1/);
     expect(VERIFY_PROMPT).toMatch(/do not change anything/i);
   });
 

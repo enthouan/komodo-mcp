@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { CATALOG_ENTRIES } from "../../src/data/catalog-search.js";
+import { CATALOG_CATEGORIES, CATALOG_ENTRIES } from "../../src/data/catalog-search.js";
 import { DISCLAIMER } from "../../src/data/publication.js";
 import { LICENSE_URL, REPOSITORY_URL } from "../../src/data/repository.js";
 import { standaloneSchema, toolPageId } from "../../src/data/tool-catalog.js";
@@ -54,8 +54,11 @@ it("publishes every registered tool with its grants, effect hints and complete s
 });
 
 it("previews the actual category counts and tools on the homepage", async () => {
-  const rows = elements((await readRoute("/")).document, (el) => attribute(el, "data-catalog-preview-row") !== undefined);
+  const { document } = await readRoute("/");
+  const preview = required(elements(document, (el) => attribute(el, "data-catalog-preview") !== undefined)[0], "homepage catalog preview");
+  const rows = elements(preview, (el) => attribute(el, "data-catalog-preview-row") !== undefined);
   expect(rows).toHaveLength(5);
+  expect(normalizedText(preview)).toContain(`Showing ${rows.length} of ${CATALOG_CATEGORIES.length} categories.`);
   for (const row of rows) {
     const category = required(attribute(row, "data-category"), "preview category");
     const names = CATALOG_ENTRIES.filter((tool) => tool.category === category).map((tool) => tool.name);
@@ -64,6 +67,8 @@ it("previews the actual category counts and tools on the homepage", async () => 
     const samples = normalizedText(required(elements(row, (el) => el.tagName === "dd")[0], category)).match(/\b[a-z]+(?:_[a-z]+)+\b/g);
     expect(samples).toHaveLength(Math.min(4, names.length));
     for (const name of samples ?? []) expect(names).toContain(name);
+    if (category === "stack") expect(samples).toContain("stack_diagnose");
+    if (category === "resource_sync") expect(samples).toContain("review_resource_sync_pending");
   }
 });
 

@@ -22,7 +22,7 @@ import VerifySetup from "./VerifySetup.astro";
     {
       CLIENT_SETUPS.map((client) => (
         <TabItem label={client.label}>
-          <p>{client.description}</p>
+          <p>{client.description} <a href={`#${client.httpSection}`}>Connect {client.label} over HTTP</a>.</p>
           <p>
             <strong>Where to configure it:</strong> {client.configLocation}
           </p>
@@ -61,7 +61,7 @@ import VerifySetup from "./VerifySetup.astro";
       CLIENT_SETUPS.map((client) => (
         <section aria-labelledby={`no-script-${client.key}`}>
           <h3 id={`no-script-${client.key}`}>{client.label}</h3>
-          <p>{client.description}</p>
+          <p>{client.description} <a href={`#${client.httpSection}`}>Connect {client.label} over HTTP</a>.</p>
           <p>
             <strong>Where to configure it:</strong> {client.configLocation}
           </p>

@@ -4,6 +4,7 @@ description: Set up native stdio or Docker Compose with authenticated HTTP and v
 ---
 
 import CandidateDownload from '../../../components/CandidateDownload.astro';
+import { PORTABLE_HTTP_CONFIG, VERIFY_PROMPT } from '../../../data/clients.js';
 import { previewCandidate } from '../../../data/installation-preview.js';
 import { Code } from '@astrojs/starlight/components';
 import { CHECKSUMS_URL, COMPOSE_URL, INSTALLATION_SOURCE_URL, LICENSE_URL, NATIVE_DOWNLOADS, NOTICES_URL, RELEASE_IMAGE } from '../../../data/install.js';
@@ -110,21 +111,17 @@ Once the service is healthy, add a **Streamable HTTP** server in your MCP client
 
 For example, make the client token available as `KOMODO_MCP_BEARER` in the shell that launches Claude Code. Add this project entry to `.mcp.json`. For a browser client, configure its exact origin in `KOMODO_HTTP_ALLOWED_ORIGINS` on the server. [Client configuration syntax](https://code.claude.com/docs/en/mcp#environment-variable-expansion-in-mcpjson) · [HTTP settings](/reference/configuration/#authenticated-streamable-http)
 
-```json title=".mcp.json"
-{
-  "mcpServers": {
-    "komodo": {
-      "type": "http",
-      "url": "http://127.0.0.1:3000/mcp",
-      "headers": {"Authorization": "Bearer ${KOMODO_MCP_BEARER}"}
-    }
-  }
-}
-```
+<Code lang="json" title=".mcp.json" code={PORTABLE_HTTP_CONFIG} />
 
-Connect with the bearer and [verify discovery and your first read](#verify-your-first-read).
+For another client, use its [Streamable HTTP configuration](/getting-started/clients/#streamable-http). Connect with the bearer and [verify discovery and your first read](#verify-your-first-read).
 
 ## Verify your first read
+
+In a fresh chat, ask your client for one Stack and approve the `list_stacks` call.
+
+<blockquote><p>{VERIFY_PROMPT}</p></blockquote>
+
+Check the returned name and state against the Stack in Core. If your client shows the underlying MCP messages, use these checks.
 
 1. Open a fresh session. Check the initialization response for `serverInfo.name` equal to `komodo-mcp` and version <code>{previewCandidate?.version ?? INSTALLATION_RELEASE_TAG.slice(1)}</code>.
 2. Run `tools/list`. Expect exactly `get_stack`, `list_stacks` and `stack_diagnose`.
