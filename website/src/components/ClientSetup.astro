@@ -98,8 +98,9 @@ import VerifySetup from "./VerifySetup.astro";
     const clientIndex = anchors.findIndex((anchor) => anchor.dataset.clientKey === key);
     if (clientIndex === -1) return;
 
-    tabs[clientIndex]?.click();
-    window.requestAnimationFrame(() => anchors[clientIndex]?.scrollIntoView({ block: "start" }));
+    const tab = tabs[clientIndex];
+    tab?.click();
+    window.requestAnimationFrame(() => tab?.scrollIntoView({ block: "start", inline: "nearest" }));
   }
 
   function initializeClientDeepLinks() {
@@ -111,6 +112,19 @@ import VerifySetup from "./VerifySetup.astro";
   initializeClientDeepLinks();
   document.addEventListener("astro:page-load", initializeClientDeepLinks);
   window.addEventListener("hashchange", initializeClientDeepLinks);
+
+  // Starlight restores the page scroll after switching panels, even when the new tab is on another row.
+  document.addEventListener("keydown", (event) => {
+    const tab = document.activeElement;
+    if (
+      event.defaultPrevented &&
+      ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key) &&
+      tab instanceof HTMLElement &&
+      tab.matches('[data-client-setups] [role="tab"]')
+    ) {
+      tab.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    }
+  });
 </script>
 
 <style>

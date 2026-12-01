@@ -33,16 +33,24 @@ test("keyboard users can skip to content and see focus", async ({ page }) => {
 });
 
 test("keyboard-selected client tabs stay fully visible with enlarged text", async ({ page }) => {
-  await page.setViewportSize({ width: 640, height: 450 });
-  await gotoLoaded(page, "/getting-started/clients/#codex");
-  await page.addStyleTag({ content: "html { font-size: 200%; }" });
   const tabs = page.locator("[data-client-setups]").getByRole("tab");
-  await tabs.first().focus();
-  for (const [index, tab] of (await tabs.all()).entries()) {
-    if (index > 0) await page.keyboard.press("ArrowRight");
-    await expect(tab).toBeFocused();
-    await expect(tab).toHaveAttribute("aria-selected", "true");
-    await expect(tab).toBeInViewport({ ratio: 1 });
+  for (const width of [640, 320]) {
+    await page.setViewportSize({ width, height: 450 });
+    await gotoLoaded(page, "/getting-started/clients/");
+    await page.addStyleTag({ content: "html { font-size: 200%; }" });
+    await page.goto("/getting-started/clients/#opencode");
+    await expect(page.locator("html")).toHaveCSS("font-size", "32px");
+    const linkedTab = page.getByRole("tab", { name: "OpenCode", exact: true });
+    await expect(linkedTab).toHaveAttribute("aria-selected", "true");
+    await expect(linkedTab).toBeInViewport({ ratio: 1 });
+    await linkedTab.focus();
+    await page.keyboard.press("Home");
+    for (const [index, tab] of (await tabs.all()).entries()) {
+      if (index > 0) await page.keyboard.press("ArrowRight");
+      await expect(tab).toBeFocused();
+      await expect(tab).toHaveAttribute("aria-selected", "true");
+      await expect(tab).toBeInViewport({ ratio: 1 });
+    }
   }
 });
 
