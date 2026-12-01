@@ -93,6 +93,7 @@ test("keyboard search finds tool references and repository guides", async ({ pag
   await expect(result).toBeVisible();
   await result.click();
   await expect(page).toHaveURL(/\/docs\/diagnostics\//);
+  await expect(page.getByRole("heading", { name: "Diagnostic tools", level: 1 })).toBeVisible();
   expect(problems).toEqual([]);
 });
 
