@@ -4,6 +4,16 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Exact version heading, including its v prefix
+        required: true
+        type: string
+      commit:
+        description: Full release candidate commit SHA
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -15,8 +25,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.commit || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify the selected release commit
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          EXPECTED_COMMIT: ${{ inputs.commit }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
       - uses: enthouan/skills-mcp/mcp-release-notes@7a29cb54563554ec3c5914185b4670209fe37922 # v1.0.0
         with:
           base: ${{ github.event.pull_request.base.sha || github.event.before }}
+          release: ${{ inputs.release }}

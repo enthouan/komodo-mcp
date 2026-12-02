@@ -253,6 +253,19 @@ runs at that exact commit, plus any other applicable required checks/statuses.
 Record run URLs/results. Preserve the captured SHA if main advances; do not
 silently substitute the newer tip.
 
+Before publication, dispatch **Release notes** from `main` to validate the
+selected version at that captured commit, including releases whose changelog
+section was prepared in an earlier PR.
+
+```sh
+gh workflow run release-notes.yml --repo enthouan/komodo-mcp --ref main \
+  -f release="v$version" -f commit="$commit"
+```
+
+Use the application version without its `v` prefix for `version` and the full
+merged SHA for `commit`. Require a successful run and record its URL beside
+the other release checks before tagging or publishing.
+
 ## Authoritative publication and read-back
 
 After authorization for the exact version, work from its validated checkout.
