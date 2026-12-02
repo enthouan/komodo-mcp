@@ -13,7 +13,7 @@ import time
 
 from container_release import INDEX, REPOSITORY, check, describe, digest, public_ref
 from dockerhub_registry import DESTINATION, SOURCE, Missing, Reader, graph, repository_public, tag_digest
-from release import Git, GitHub, find_release, stable_policy, verify_latest, version_info
+from release import Git, GitHub, find_release, packaged_notes, stable_policy, verify_latest, version_info
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -63,7 +63,7 @@ class DockerHubPublisher:
         self.tag_object = args.tag_object
 
     def release_state(self):
-        expected = self.git.metadata(self.version, self.revision)
+        expected = packaged_notes(self.git.metadata(self.version, self.revision), self.revision, self.identifier)
         self.git.accepted_main(self.revision)
         oid = self.git.remote_tag(expected["tag"], self.revision)
         check(oid and (not self.tag_object or oid == self.tag_object), "annotated release tag is missing or changed")

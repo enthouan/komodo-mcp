@@ -15,5 +15,4 @@ LABEL org.opencontainers.image.title="komodo-mcp" \
       org.opencontainers.image.description="Self-hosted Komodo MCP. Corresponding source: ${SOURCE_URL}"
 USER 65532:65532
 EXPOSE 3000
-HEALTHCHECK --interval=15s --timeout=4s --start-period=10s --retries=3 CMD ["/usr/local/bin/komodo-mcp","--healthcheck"]
 ENTRYPOINT ["/usr/local/bin/komodo-mcp"]

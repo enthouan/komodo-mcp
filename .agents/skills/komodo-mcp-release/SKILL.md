@@ -9,8 +9,10 @@ description: Prepare, publish, verify, or recover milestone and patch releases o
 
 Every release has an annotated Git tag and a GitHub Release titled exactly
 `vX.Y.Z`, with notes from `CHANGELOG.md`. Starting with the v0.8.0 series,
-including its prereleases, publication also requires the complete native and
-Corresponding Source distribution and the matching two-platform GHCR image.
+including its prereleases, publication requires packaged artifacts and the matching
+two-platform GHCR image. The v0.8 and v0.9 publications retain their original
+native downloads. Starting at v1.0.0 the sole uploaded GitHub Release asset is
+`komodo-mcp-v<VERSION>-source.tar.gz`. GitHub provides automatic tag snapshots separately.
 The authoritative publisher is
 `python3 scripts/release.py publish`; there is no automatic release workflow.
 Candidate CI cannot publish GitHub Releases or GHCR tags. On trusted main builds its isolated signing jobs can obtain a short-lived OIDC identity for Sigstore. Do not introduce a second publisher. Run
@@ -169,9 +171,10 @@ evidence and validation limits in the supporting docs and tracker. Earlier
 releases retain their original asset-free contract. The v0.8.0 series adds
 four exercised native targets, checksums, license, notices, Corresponding
 Source and the versioned GHCR image. The adapter from #41 must be present
-before a packaged release can be published. Starting with 1.x, include a link to
-[stable verification](../../../docs/stable-verification.md) and the four named
-SBOM/provenance downloads in the reviewed release notes.
+before a packaged release can be published. For v1.0.0 and later the publisher appends the verified image pin, versioned source
+URL and revision-specific verification instructions to the reviewed notes. The
+SHA-256 of the reviewed changelog section and the resulting public body belong
+in the verification record.
 
 ## Release PR and completed review
 
@@ -300,31 +303,46 @@ allows read-only verification after Actions retention ends.
 The helper checks the GitHub tag, drafts, uploaded assets and authenticated
 registry state before the first remote write. It creates or resumes a draft,
 uploads only missing names with their original bytes and verifies the entire
-asset set before publishing. Each release includes four native archives
-(Linux musl and macOS on x86-64 and arm64), the matching source archive,
-`SHA256SUMS`, `LICENSE` and `THIRD-PARTY-NOTICES`. Every uploaded asset
-has its own recorded GitHub ID, size, digest and download URL. A missing
-GitHub digest requires hashing the downloaded asset by its ID. The helper
-downloads the public source through its anonymous release URL, checks its
-length and SHA-256, and promotes the tested OCI index by digest. GHCR
-index and platform identities must be anonymously readable before evidence
-is complete. A private GHCR package requires the authorized maintainer to
-enable public visibility, after which read-only verification can finish.
+asset set before publishing. The v0.8 and v0.9 releases retain their four
+native archives, Corresponding Source, checksums, license and notices. Validate
+historical receipts against the recorded format and original asset identities.
 
-For 1.x and newer, require the native and OCI attestation jobs to have succeeded
-on the captured main SHA. Each scope produces a CycloneDX SBOM and a Sigstore
-bundle signed by its own workflow. The publisher uses `gh attestation verify`
-with the expected main workflow, commit and GitHub-hosted runner, compares every
-signed subject and run identity, and uploads all four files as release assets.
-The v3 receipt records the evidence artifacts, all twelve asset identities, and
-the authenticated provenance subjects. Independent `verify` reads every asset
-anonymously and reauthenticates the public bundles without Actions retention.
-Compare the two public platform manifest digests and the index with
-`published_image` in this receipt, then pass the verified index to #153. Preserve
-BuildKit's per-platform attestation manifests when copying the index. Follow
-[the stable verification runbook](../../../docs/stable-verification.md) for
-operator commands, evidence names, and coverage. Pre-1.x receipts retain the
-original verification contract.
+For v1.0.0 and later, require exactly one uploaded release asset, the versioned
+Corresponding Source. Check its GitHub ID, size, public URL and SHA-256 by
+anonymous download. The archive contains the exact tree, locked dependencies,
+vendored inputs, build instructions, GPL license and third-party notices. Both
+Linux executables are internal image inputs built from the extracted archive
+with an empty Cargo cache and external network access disabled.
+
+Require both trusted main signing jobs and both Linux architectures' runtime
+results on the exact commit. Each must initialize, discover the expected tools
+and read one page of Stacks against disposable Core through Docker stdio and
+authenticated Compose HTTP. Check stdin EOF, successful container removal,
+Compose health, and rejection of missing and incorrect bearers. Promote the
+tested index by digest. Read back the index and the two platform digests anonymously.
+
+The v4 receipt binds the source hash, actual runtime version, image index,
+platform digests and workflow runs to the release commit. The public OCI
+artifact at `ghcr.io/enthouan/komodo-mcp:sha256-<index hex>.evidence` carries
+both CycloneDX SBOMs and both signed provenance bundles. Verify its subject,
+manifest and layer digests, then authenticate each signed scope against its
+expected GitHub-hosted main workflow, revision, run and subjects. Read back
+the release with the original receipt and public registry data after Actions
+retention expires. Record the immutable evidence manifest digest alongside
+the image digest. [Independent verification](../../../docs/stable-verification.md)
+
+For a pre-cut handoff, use the observed package version and exact successful
+main runs. This read-only command verifies the candidates without tagging or
+publishing a release.
+
+```sh
+python3 scripts/release.py candidate --version OBSERVED_VERSION --commit MAIN_SHA \
+  --native-run SOURCE_RUN_ID --oci-run OCI_RUN_ID --output target/candidate.json
+```
+
+Give #155 and #153 the commit, four runtime outcomes, source hash, index and
+platform digests, observed version, run links and verification command. Rebuild
+and validate the final versioned release commit under #51.
 
 For a historic asset-free release, use the original commands:
 

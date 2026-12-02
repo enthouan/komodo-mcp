@@ -133,6 +133,8 @@ class DockerHubPolicy(unittest.TestCase):
             m.git.metadata.return_value = {"tag": "v" + v, "version": v, "prerelease": pre,
                                            "notes": "notes\n", "notes_sha256": "..."}
             m.github.releases.return_value = [release(v, 1, pre), release("1.1.0", 2, False)]
+            m.github.releases.return_value[0]["body"] = dockerhub.packaged_notes(
+                m.git.metadata.return_value, m.revision, m.identifier)["notes"]
             m.github.latest.return_value = 2
             self.assertFalse(m.release_state()[0])
 
@@ -204,9 +206,12 @@ class PublisherDispatch(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             receipt = Path(directory) / "receipt.json"
             receipt.write_text('{"package_identity":{}}')
+            source = "komodo-mcp-v1.0.0-source.tar.gz"
             verified = {"tag": "v1.0.0", "commit": REVISION, "tag_object": "a" * 40,
                         "published_image": {"index_digest": DIGEST},
-                        "verified_provenance": {"oci": {"subjects": {registry.SOURCE: DIGEST[7:]}}}}
+                        "assets": {source: {"sha256": "b" * 64}}, "evidence_manifest_digest": OTHER,
+                        "verified_provenance": {"native": {"subjects": {source: "b" * 64}},
+                                                "oci": {"subjects": {registry.SOURCE: DIGEST[7:]}}}}
             args = ["dockerhub", "--version", "1.0.0", "--commit", REVISION, "--receipt", str(receipt)]
             with patch.object(release, "Git"), patch.object(release, "GitHub") as github, \
                     patch.object(release.Packages, "from_receipt"), contextlib.redirect_stdout(io.StringIO()), \
@@ -220,6 +225,11 @@ class PublisherDispatch(unittest.TestCase):
                         "-f", "tag=v1.0.0", "-f", "revision=" + REVISION, "-f", "digest=" + DIGEST,
                         "-f", "tag_object=" + "a" * 40, "-f", "publish=" + publish)
                     github.return_value.call.reset_mock()
+                verified["assets"]["unrelated"] = {}
+                with self.assertRaisesRegex(release.ReleaseError, "sole source"):
+                    release.main(args)
+                github.return_value.call.assert_not_called()
+                del verified["assets"]["unrelated"]
                 verified["published_image"]["index_digest"] = OTHER
                 with self.assertRaisesRegex(release.ReleaseError, "verified OCI provenance"):
                     release.main(args + ["--authorized"])

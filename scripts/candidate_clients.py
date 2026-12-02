@@ -133,30 +133,20 @@ class _Client(Mcp):
         return result["structuredContent"]
 
 
-class NativeMcp(_Client):
-    """Launch only the caller's extracted and digest-verified native executable."""
+class StdioMcp(_Client):
+    """Bound the verified MCP process's stdio frames, stderr and EOF cleanup."""
 
     @classmethod
-    async def start(cls, *, binary, executable_sha256, version, address, credentials, environment):
-        _validate_version(version)
-        _loopback(address, "")
-        require(set(credentials) == {"key", "secret"}
-                and all(isinstance(v, str) and v and v.isascii() and v.isprintable() and not v.isspace()
-                        for v in credentials.values())
-                and credentials["key"] != credentials["secret"], "invalid scoped Core credentials")
-        env = dict(environment, RUST_LOG="trace")
-        env.update(KOMODO_ADDRESS=address, KOMODO_API_KEY=credentials["key"],
-                   KOMODO_API_SECRET=credentials["secret"])
-        await asyncio.to_thread(_artifact, binary, executable_sha256)
+    async def start_process(cls, command, env, version, markers):
         self = cls()
-        self.credential_bytes = tuple(v.encode() for v in (*credentials.values(), *SECRETS) if v)
+        self.credential_bytes = tuple(v.encode() for v in (*markers, *SECRETS) if v)
         self.disclosed = False
         try:
             self.process = await asyncio.create_subprocess_exec(
-                *native_probe_command(binary), env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                *command, env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE, limit=MAX_MCP_BYTES)
         except OSError:
-            raise Failure("cannot launch verified native executable") from None
+            raise Failure("cannot launch verified stdio process") from None
         self.drain = asyncio.create_task(self._scan_output(self.process.stderr))
         try:
             await self.initialize(version)
@@ -208,7 +198,10 @@ class NativeMcp(_Client):
                     self.disclosed |= any(marker in line for marker in self.credential_bytes)
                     if not self.disclosed:
                         try:
-                            self.disclosed |= _contains_decoded_marker(json.loads(line), self.credential_bytes)
+                            frame = json.loads(line)
+                            self.disclosed |= _contains_decoded_marker(frame, self.credential_bytes)
+                            require(self.disclosed or (isinstance(frame, dict) and frame.get("jsonrpc") == "2.0"
+                                    and isinstance(frame.get("method"), str)), "invalid trailing MCP frame")
                         except (ValueError, RecursionError):
                             raise Failure("invalid trailing MCP frame") from None
         # Drain while waiting so a final notification can exceed the pipe
@@ -224,6 +217,24 @@ class NativeMcp(_Client):
             self.credential_bytes = ()
         require(not self.disclosed, "native MCP output disclosed a credential or fixture marker")
         require(self.process.returncode == 0 or getattr(self, "interrupted", False), "native MCP failed to shut down cleanly")
+
+
+class NativeMcp(StdioMcp):
+    """Launch only the caller's extracted and digest-verified native executable."""
+
+    @classmethod
+    async def start(cls, *, binary, executable_sha256, version, address, credentials, environment):
+        _validate_version(version)
+        _loopback(address, "")
+        require(set(credentials) == {"key", "secret"}
+                and all(isinstance(v, str) and v and v.isascii() and v.isprintable() and not v.isspace()
+                        for v in credentials.values())
+                and credentials["key"] != credentials["secret"], "invalid scoped Core credentials")
+        env = dict(environment, RUST_LOG="trace")
+        env.update(KOMODO_ADDRESS=address, KOMODO_API_KEY=credentials["key"],
+                   KOMODO_API_SECRET=credentials["secret"])
+        await asyncio.to_thread(_artifact, binary, executable_sha256)
+        return await cls.start_process(native_probe_command(binary), env, version, credentials.values())
 
 
 def _http_frames(content_type, payload, markers):

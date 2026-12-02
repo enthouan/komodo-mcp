@@ -181,6 +181,34 @@ class CandidateChecks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "executable bytes"):
             self.load()
 
+    def test_runtime_seals_the_image_only_after_both_transports_on_both_platforms(self):
+        receipt, self.distribution = build_fixture(self.root, attached=True)
+        with tarfile.open(self.root / oci.ARCHIVE) as archive:
+            descriptor = json.load(archive.extractfile("index.json"))["manifests"][0]
+        receipt.update(schema_version=2, runtime={}, source_sha256="e" * 64, index_size=descriptor["size"])
+        self.distribution.update(schema_version=2)
+        self.distribution["files"].append({"kind": "source", "sha256": receipt["source_sha256"]})
+        (self.root / oci.RECEIPT).write_text(json.dumps(receipt))
+        with self.assertRaisesRegex(ValueError, "missing platform runtime"):
+            self.load()
+        results = self.root / "results"
+        results.mkdir()
+        for platform, selected in receipt["platforms"].items():
+            result = {"platform": platform, "index": receipt["index_digest"], "manifest": selected["manifest_digest"],
+                      "revision": REVISION, "version": VERSION, "tools": ["get_stack", "list_stacks", "stack_diagnose"],
+                      "stdio": {"read": "list_stacks", "eof": True, "removed": True},
+                      "http": {"read": "list_stacks", "healthy": True, "missing_bearer": 401, "incorrect_bearer": 401}}
+            (results / (platform.replace("/", "-") + ".json")).write_text(json.dumps(result))
+        oci.record_runtime(self.root, results)
+        self.assertEqual(set(self.load()["runtime"]), set(oci.TARGETS))
+        result["stdio"]["removed"] = False
+        (results / "linux-arm64.json").write_text(json.dumps(result))
+        with self.assertRaisesRegex(ValueError, "recorded runtime results changed"):
+            oci.record_runtime(self.root, results)
+        self.distribution["files"][-1]["sha256"] = "a" * 64
+        with self.assertRaisesRegex(ValueError, "source archive"):
+            self.load()
+
     def test_attached_buildkit_statements_must_match_each_platform(self):
         build_fixture(self.root, attached=True)
         self.load()

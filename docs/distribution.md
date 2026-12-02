@@ -1,6 +1,10 @@
-# Native binaries and matching source
+# Corresponding Source and historical native packages
 
-Each distribution contains one archive per exercised native target, a matching source archive, `SHA256SUMS`, `LICENSE` and `THIRD-PARTY-NOTICES`. The native filename is `komodo-mcp-v<VERSION>-<TARGET>.tar.gz`. The source filename is `komodo-mcp-v<VERSION>-source.tar.gz`. Each archive extracts into a directory with the same name as the archive minus `.tar.gz`.
+A v1 release contains one uploaded archive, `komodo-mcp-v<VERSION>-source.tar.gz`. Use its [signed verification record](stable-verification.md) to match the source hash and image pin before rebuilding. Docker stdio and Compose run the same Linux image.
+
+## Historical native packages
+
+Each archived v0.8/v0.9 distribution contains one archive per exercised native target, a matching source archive, `SHA256SUMS`, `LICENSE` and `THIRD-PARTY-NOTICES`. The native filename is `komodo-mcp-v<VERSION>-<TARGET>.tar.gz`. The source filename is `komodo-mcp-v<VERSION>-source.tar.gz`. Each archive extracts into a directory with the same name as the archive minus `.tar.gz`.
 
 | OS | Processor | Rust target | System requirements |
 | --- | --- | --- | --- |
@@ -39,10 +43,11 @@ The source includes the exact Git tree, `Cargo.lock`, every locked registry depe
 
 Install Python 3.11+, the Rust version in `rust-toolchain.toml` (currently 1.99.1), and the matching Rust target before going offline. Building requires a C/C++ toolchain, Perl 5, CMake and Make. Linux additionally needs native `musl-gcc`, `readelf` and the native development tools (on Ubuntu 24.04, `build-essential musl-tools binutils cmake ninja-build perl`). On macOS, install Xcode Command Line Tools and CMake. Allow the compiler to execute programs and the smoke test to bind loopback on the build host.
 
-Verify the source archive against its own entry in the same `SHA256SUMS`, using the procedure above with `archive="komodo-mcp-v$version-source.tar.gz"`. Then extract it to a fresh directory and run the following with the target and version set as above.
+For a v1 release, authenticate the source archive using [the release verification procedure](stable-verification.md). For an archived v0.8 or v0.9 release, check the source archive against the matching entry in its `SHA256SUMS`. Set `version` and `target` for your build, then extract into an empty directory and follow the instructions from the archive.
 
 ```sh
 rustup target add --toolchain 1.99.1 "$target"
+tar -xzf "komodo-mcp-v$version-source.tar.gz"
 cd "komodo-mcp-v$version-source"
 python3 scripts/distribution_build.py --target "$target" --output ../rebuilt
 ```
@@ -51,8 +56,10 @@ The build script checks the native OS and CPU, compiles with Cargo's frozen offl
 
 ## Candidate and release identities
 
-The read-only **Native distribution** workflow builds the exact pull-request head or main commit. Its full run uses ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel and macos-15. The container build consumes the verified Linux executables from the complete, same-commit native distribution. Each run first creates a single matching source archive. Its native jobs independently rebuild directly from that archive on their respective processors. Only successful extracted-binary checks feed the assembled candidate.
+The current **Native distribution** workflow produces the versioned Corresponding Source and two internal Linux inputs from the exact pull-request head or main commit. The single uploaded v1 release asset is `komodo-mcp-v<VERSION>-source.tar.gz`. Its contents include the license, notices, offline build instructions and vendored dependencies. GitHub also lists its automatic archive links for the tag.
 
-The Actions artifact name is `komodo-mcp-distribution-<full-commit>`. Its internal `distribution-manifest.json` records repository, source commit, Cargo version, Actions run ID and attempt, filename, byte count, SHA-256 and native executable SHA-256. Darwin entries also record the minimum OS version actually embedded in the executable. Obtain the artifact from the expected workflow, commit and run. A pre-release candidate carries the Cargo version that was built and is distinguished by that commit and run. Candidates are available to authorized workflow readers during retention. Published binaries, notices, checksums and Corresponding Source are release assets retained with the applicable version. Manual publication and recovery use the repository's release helper.
+The amd64 and arm64 jobs each rebuild the same archive in a network namespace with only loopback available and an empty Cargo cache. They launch the resulting executable, read fixture inventory and check clean shutdown. The container build consumes both Linux executables from the verified same-commit workflow run.
+
+The Actions artifact `komodo-mcp-distribution-<full-commit>` includes the source archive and internal image inputs. Its manifest records the repository, commit, version, workflow run and attempt, filenames, sizes and hashes. The container receipt identifies that immutable input artifact and records the tested image digest and both platform results. Both workflows can produce pre-cut candidates at the previous Cargo version. Use the exact commit and run IDs for a handoff.
 
 For releases starting at v1.0.0, follow [Verify a stable release](stable-verification.md) to authenticate an archive, its SBOM and the exact source revision.

@@ -1,8 +1,8 @@
 """Exercise a registry-free candidate on its native Linux Docker host against a disposable TLS Core."""
 
 import argparse
+import asyncio
 import collections
-import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 import json
@@ -16,13 +16,15 @@ import tempfile
 import threading
 import tomllib
 
+from candidate_clients import HttpMcp, StdioMcp
+from container_core import disposable_core
+from disposable_core_smoke import Failure
 from container_release import ARCHIVE, CA, RECEIPT, ROOT, check, sha_file, validate_receipt
 
-PROTOCOL = "2025-11-25"
 TOOLS = {"list_stacks", "get_stack", "stack_diagnose"}
 
 
-def tls_fixture(directory, gateway, key, secret):
+def tls_fixture(directory, gateway, reader, keys):
     cert, private = directory / "ca.pem", directory / "ca-key.pem"
     leaf, leaf_key, request = directory / "leaf.pem", directory / "leaf-key.pem", directory / "leaf.csr"
     extensions = directory / "extensions"
@@ -94,16 +96,20 @@ def tls_fixture(directory, gateway, key, secret):
         def do_POST(self):
             supplied = self.headers.get("x-api-key"), self.headers.get("x-api-secret")
             length = int(self.headers.get("Content-Length", "0"))
-            if self.path != "/read" or supplied != (key, secret) or not 0 < length <= 65536:
+            if self.path != "/read" or supplied != (keys["key"], keys["secret"]) or not 0 < length <= 65536:
                 self.send_error(403)
                 return
-            name = json.loads(self.rfile.read(length)).get("type")
-            replies = {"GetVersion": {"version": "2.3.2"}, "ListStacks": []}
-            if name not in replies:
+            request = json.loads(self.rfile.read(length))
+            name = request.get("type")
+            if name not in ("GetVersion", "ListStacks"):
                 self.send_error(404)
                 return
+            try:
+                data = json.dumps(reader.read(name, request.get("params"))).encode()
+            except Failure:
+                self.send_error(502)
+                return
             observed[name] += 1
-            data = json.dumps(replies[name]).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
@@ -117,83 +123,51 @@ def tls_fixture(directory, gateway, key, secret):
     return server, cert, observed
 
 
-def mcp(port, token, version):
-    session = None
+async def check_read(client, stack):
+    async with client:
+        listing = await client.rpc("tools/list", {})
+        check({tool["name"] for tool in listing["tools"]} == TOOLS, "unexpected tool selection")
+        read = await client.tool("list_stacks", {"page": 0, "page_size": 1})
+        check(read["page_size"] == 1 and [item["id"] for item in read["items"]] == [stack],
+              "bounded Core read did not return the disposable Stack")
 
-    def send(method, frame=None, *, authenticated=True):
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-        headers = {"Accept": "application/json, text/event-stream", "Mcp-Protocol-Version": PROTOCOL}
-        if authenticated:
-            headers["Authorization"] = "Bearer " + token
-        if session:
-            headers["Mcp-Session-Id"] = session
-        if frame:
-            headers["Content-Type"] = "application/json"
+
+def docker(*args, env=None, timeout=120, must_succeed=True):
+    result = subprocess.run(["docker", *args], env=env, capture_output=True, timeout=timeout)
+    if must_succeed:
+        check(result.returncode == 0, "Docker command failed: " + str(args[0]))
+    return result
+
+
+def check_running(running, selected):
+    descriptor = running.get("ImageManifestDescriptor", {}).get("digest")
+    check(descriptor == selected["manifest_digest"] if descriptor else running["Image"] == selected["config_digest"],
+          "running container image differs from the verified candidate")
+
+
+async def check_stdio(ref, selected, platform, ca, env, version, stack):
+    name = "komodo-stdio-" + secrets.token_hex(12)
+    command = ["docker", "run", "--rm", "-i", "--pull=never", "--name", name, "--platform", platform,
+               "--add-host", "fixture-core:host-gateway", "--mount", f"type=bind,source={ca},target={CA},readonly"]
+    for key in ("KOMODO_ADDRESS", "KOMODO_API_KEY", "KOMODO_API_SECRET", "KOMODO_ENABLED_TOOLS"):
+        command.extend(["--env", key])
+    command.append(ref)
+    try:
+        client = await StdioMcp.start_process(command, env, version, [env["KOMODO_API_KEY"], env["KOMODO_API_SECRET"]])
         try:
-            conn.request(method, "/mcp", json.dumps(frame) if frame else None, headers)
-            with conn.getresponse() as response:
-                data = response.read(2**20 + 1)
-                check(
-                    len(data) <= 2**20 and token.encode() not in data,
-                    "invalid MCP response size or privacy",
-                )
-                return response.status, response.headers, data
+            running = json.loads(docker("inspect", name).stdout)[0]
+            check_running(running, selected)
+            check(not running["Config"]["Tty"] and not running["HostConfig"]["PortBindings"]
+                  and running["HostConfig"]["AutoRemove"] and not running["Config"].get("Healthcheck"),
+                  "stdio container has unexpected terminal, ports, health check or cleanup policy")
+            await check_read(client, stack)
         finally:
-            conn.close()
-
-    def rpc(identifier, method, params):
-        status, headers, body = send(
-            "POST", {"id": identifier, "jsonrpc": "2.0", "method": method, "params": params}
-        )
-        check(status == 200, "authenticated MCP request failed")
-        if headers.get_content_type() == "application/json":
-            frames = [json.loads(body)]
-        else:
-            check(headers.get_content_type() == "text/event-stream", "unexpected MCP response media type")
-            frames = [
-                json.loads(line[5:])
-                for line in body.splitlines()
-                if line.startswith(b"data:") and line[5:].strip()
-            ]
-        results = [f["result"] for f in frames if f.get("id") == identifier and "result" in f]
-        check(len(results) == 1, "missing or duplicate MCP response")
-        return results[0], headers
-
-    status, headers, _ = send("GET", authenticated=False)
-    check(
-        status == 401 and headers.get("WWW-Authenticate") == "Bearer",
-        "MCP listener failed unauthenticated check",
-    )
-    initialized, headers = rpc(
-        1,
-        "initialize",
-        {
-            "protocolVersion": PROTOCOL,
-            "capabilities": {},
-            "clientInfo": {"name": "container-fixture", "version": "1"},
-        },
-    )
-    identity = initialized["serverInfo"]
-    check(
-        initialized["protocolVersion"] == PROTOCOL
-        and identity["name"] == "komodo-mcp"
-        and identity["version"] == version,
-        "image reported unexpected MCP identity/version",
-    )
-    session = headers.get("Mcp-Session-Id")
-    check(session, "missing MCP session")
-    check(
-        send("POST", {"jsonrpc": "2.0", "method": "notifications/initialized"})[0] == 202,
-        "initialization failed",
-    )
-    listing, _ = rpc(2, "tools/list", {})
-    check({tool["name"] for tool in listing["tools"]} == TOOLS, "unexpected tool selection")
-    read, _ = rpc(3, "tools/call", {"name": "list_stacks", "arguments": {}})
-    check(
-        not read.get("isError") and read["structuredContent"]["items"] == [],
-        "authenticated Core read failed",
-    )
-    check(send("DELETE")[0] in (200, 202, 204), "MCP session cleanup failed")
+            await client.close()
+        check(not docker("ps", "-aq", "--filter", f"name=^/{name}$").stdout.strip(),
+              "Docker stdio container remains after EOF")
+    except BaseException:
+        docker("rm", "--force", name, must_succeed=False)
+        raise
 
 
 def run(candidate, expected_platform, runner_temp):
@@ -202,22 +176,21 @@ def run(candidate, expected_platform, runner_temp):
         platform.system() == "Linux" and native.get(platform.machine()) == expected_platform,
         "candidate runtime checks require the matching native Linux runner",
     )
-
-    def docker(*args, env=None, timeout=120, must_succeed=True):
-        result = subprocess.run(["docker", *args], env=env, capture_output=True, timeout=timeout)
-        if must_succeed:
-            check(result.returncode == 0, "Docker command failed: " + str(args[0]))
-        return result
-
     version = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
     revision = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
     receipt = validate_receipt(
-        json.loads((candidate / RECEIPT).read_bytes()), revision=revision, version=version
+        json.loads((candidate / RECEIPT).read_bytes()), revision=revision, version=version, allow_pending=True
     )
     archive = candidate / ARCHIVE
     check(sha_file(archive) == receipt["archive"]["sha256"], "downloaded candidate archive differs")
     docker("image", "load", "--input", archive)
     ref = "komodo-mcp-candidate:git-" + revision
+    return exercise_image(ref, receipt, expected_platform, runner_temp)
+
+
+def exercise_image(ref, receipt, expected_platform, runner_temp):
+    """Run an already-loaded, digest-verified image from either candidate or mirror."""
+    version, revision = receipt["version"], receipt["revision"]
     selected = receipt["platforms"][expected_platform]
     image = json.loads(docker("image", "inspect", "--platform", expected_platform, ref).stdout)[0]
     descriptor = image.get("Descriptor", {}).get("digest")
@@ -235,17 +208,16 @@ def run(candidate, expected_platform, runner_temp):
         if ipaddress.ip_address(item["Gateway"]).version == 4
     )
     env = {k: v for k, v in os.environ.items() if not k.startswith(("KOMODO_", "COMPOSE_"))}
-    key, secret, bearer = (secrets.token_urlsafe(32) for _ in range(3))
+    bearer = secrets.token_urlsafe(32)
     env.update(
-        KOMODO_API_KEY=key,
-        KOMODO_API_SECRET=secret,
         KOMODO_HTTP_TOKENS=bearer,
         KOMODO_MCP_IMAGE=ref,
         KOMODO_ENABLED_TOOLS=",".join(sorted(TOOLS)),
     )
-    with tempfile.TemporaryDirectory(dir=runner_temp) as tmp:
+    with tempfile.TemporaryDirectory(dir=runner_temp) as tmp, disposable_core(Path(tmp), docker) as (reader, keys, stack):
         directory = Path(tmp)
-        server, ca, observed = tls_fixture(directory, gateway, key, secret)
+        env.update(KOMODO_API_KEY=keys["key"], KOMODO_API_SECRET=keys["secret"])
+        server, ca, observed = tls_fixture(directory, gateway, reader, keys)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         port = server.server_address[1]
@@ -309,6 +281,9 @@ def run(candidate, expected_platform, runner_temp):
             check(
                 result.returncode != 0 and not observed, "fixture with incorrect TLS hostname was accepted"
             )
+            asyncio.run(check_stdio(ref, selected, expected_platform, ca, env, version, stack))
+            check(observed["ListStacks"] >= 1, "missing stdio read at Core")
+            observed.clear()
             docker(
                 *compose,
                 "up",
@@ -323,13 +298,7 @@ def run(candidate, expected_platform, runner_temp):
             )
             cid = docker(*compose, "ps", "--quiet", "komodo-mcp", env=env).stdout.decode().strip()
             running = json.loads(docker("inspect", cid).stdout)[0]
-            runtime = running.get("ImageManifestDescriptor", {}).get("digest")
-            check(
-                runtime == selected["manifest_digest"]
-                if runtime
-                else running["Image"] in {image["Id"], selected["config_digest"]},
-                "running container image differs",
-            )
+            check_running(running, selected)
             check(
                 running["Config"]["User"] == "65532:65532"
                 and running["HostConfig"]["ReadonlyRootfs"]
@@ -339,7 +308,11 @@ def run(candidate, expected_platform, runner_temp):
             exposed = docker(*compose, "port", "komodo-mcp", "3000", env=env).stdout.decode().strip()
             host, host_port = exposed.rsplit(":", 1)
             check(host == "127.0.0.1", "unexpected Compose port")
-            mcp(int(host_port), bearer, version)
+            async def check_http():
+                client = await HttpMcp.start(endpoint=f"http://127.0.0.1:{host_port}/mcp", bearer=bearer, version=version)
+                await check_read(client, stack)
+
+            asyncio.run(check_http())
             check(
                 observed["GetVersion"] >= 1 and observed["ListStacks"] >= 1,
                 "Core did not observe authenticated reads",
@@ -351,29 +324,18 @@ def run(candidate, expected_platform, runner_temp):
                 server.shutdown()
                 thread.join(timeout=5)
                 server.server_close()
-    print(
-        json.dumps(
-            {
-                "platform": expected_platform,
-                "execution": "native",
-                "image": receipt["image"],
-                "version": version,
-                "revision": revision,
-                "index": receipt["index_digest"],
-                "manifest": selected["manifest_digest"],
-                "config": selected["config_digest"],
-                "executable_sha256": selected["executable_sha256"],
-                "compose_health": "healthy",
-                "authenticated_read": "list_stacks",
-                "tls": "verified",
-            }
-        )
-    )
+    return {"platform": expected_platform, "index": receipt["index_digest"], "manifest": selected["manifest_digest"],
+            "version": version, "revision": revision, "tools": sorted(TOOLS),
+            "stdio": {"read": "list_stacks", "eof": True, "removed": True},
+            "http": {"read": "list_stacks", "healthy": True, "missing_bearer": 401, "incorrect_bearer": 401}}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", required=True, type=Path)
     parser.add_argument("--platform", required=True)
+    parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
-    run(args.candidate, args.platform, os.environ.get("RUNNER_TEMP"))
+    result = run(args.candidate, args.platform, os.environ.get("RUNNER_TEMP"))
+    args.output.write_text(json.dumps(result, indent=2) + "\n")
+    print(json.dumps(result))
