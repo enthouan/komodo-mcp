@@ -18,7 +18,7 @@ import tomllib
 
 from candidate_clients import HttpMcp, StdioMcp
 from container_core import disposable_core
-from disposable_core_smoke import Failure
+from disposable_core_smoke import Failure, poll
 from container_release import ARCHIVE, CA, RECEIPT, ROOT, check, sha_file, validate_receipt
 
 TOOLS = {"list_stacks", "get_stack", "stack_diagnose"}
@@ -163,8 +163,8 @@ async def check_stdio(ref, selected, platform, ca, env, version, stack):
             await check_read(client, stack)
         finally:
             await client.close()
-        check(not docker("ps", "-aq", "--filter", f"name=^/{name}$").stdout.strip(),
-              "Docker stdio container remains after EOF")
+        poll(lambda: not docker("ps", "-aq", "--filter", f"name=^/{name}$").stdout.strip(),
+             "Docker stdio container removal after EOF", seconds=10)
     except BaseException:
         docker("rm", "--force", name, must_succeed=False)
         raise

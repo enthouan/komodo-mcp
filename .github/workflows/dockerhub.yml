@@ -20,6 +20,14 @@ on:
         description: Independently verified GHCR index digest
         type: string
         required: true
+      source_sha256:
+        description: SHA-256 of the downloaded Corresponding Source
+        required: true
+        type: string
+      evidence_digest:
+        description: Signed evidence manifest from the independently verified receipt
+        required: true
+        type: string
       tag_object:
         description: Original annotated release tag object from the primary verification
         type: string
@@ -37,6 +45,8 @@ env:
   DOCKERHUB_TAG: ${{ inputs.tag }}
   DOCKERHUB_REVISION: ${{ inputs.revision }}
   DOCKERHUB_DIGEST: ${{ inputs.digest }}
+  SOURCE_SHA256: ${{ inputs.source_sha256 }}
+  EVIDENCE_DIGEST: ${{ inputs.evidence_digest }}
 
 jobs:
   fixtures:
@@ -47,7 +57,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-regctl
-      - run: python3 -m unittest discover -s scripts -p 'test_dockerhub.py' -v
+      - run: python3 -m unittest discover -s scripts -p 'test_dockerhub*.py' -v
 
   preview:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'enthouan/komodo-mcp' && github.ref == 'refs/heads/main'
@@ -67,7 +77,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 scripts/dockerhub.py preview \
-            --tag "$DOCKERHUB_TAG" --revision "$DOCKERHUB_REVISION" --digest "$DOCKERHUB_DIGEST" --tag-object "$TAG_OBJECT"
+            --tag "$DOCKERHUB_TAG" --revision "$DOCKERHUB_REVISION" --digest "$DOCKERHUB_DIGEST" --tag-object "$TAG_OBJECT" \
+            --source-sha256 "$SOURCE_SHA256" --evidence-digest "$EVIDENCE_DIGEST"
 
   publish:
     needs: preview
@@ -93,4 +104,5 @@ jobs:
           PREVIEW_TAG_OBJECT: ${{ needs.preview.outputs.tag_object }}
         run: |
           python3 scripts/dockerhub.py publish --tag "$DOCKERHUB_TAG" --revision "$DOCKERHUB_REVISION" \
-            --digest "$DOCKERHUB_DIGEST" --tag-object "$PREVIEW_TAG_OBJECT"
+            --digest "$DOCKERHUB_DIGEST" --tag-object "$PREVIEW_TAG_OBJECT" \
+            --source-sha256 "$SOURCE_SHA256" --evidence-digest "$EVIDENCE_DIGEST"

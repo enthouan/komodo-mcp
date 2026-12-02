@@ -689,6 +689,8 @@ def main(argv=None):
         dispatch = github.call("workflow", "run", "dockerhub.yml", "--repo", REPO, "--ref", "main",
                                "-f", "tag=" + result["tag"], "-f", "revision=" + result["commit"],
                                "-f", "digest=" + index, "-f", "tag_object=" + result["tag_object"],
+                               "-f", "source_sha256=" + result["assets"][source]["sha256"],
+                               "-f", "evidence_digest=" + result["evidence_manifest_digest"],
                                "-f", "publish=" + str(args.authorized).lower())
         print(dispatch.strip() or "Docker Hub workflow dispatched. Inspect its preview and deployment in GitHub Actions.")
         return
