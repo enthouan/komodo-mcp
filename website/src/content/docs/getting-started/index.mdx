@@ -1,41 +1,109 @@
 ---
 title: Install and run
-description: Connect an MCP client through native stdio or authenticated Docker Compose HTTP, then verify the installation by listing your stacks.
+description: Run Komodo MCP from a pinned Docker image over stdio or authenticated HTTP, connect your MCP client, and read your first Stack.
 ---
 
-import { CardGrid, Code, LinkCard } from '@astrojs/starlight/components';
-import InstallMethods from '../../../components/InstallMethods.astro';
-import { INSTALLATION_SOURCE_URL } from '../../../data/install.js';
+import { Code } from '@astrojs/starlight/components';
+import CandidateDownload from '../../../components/CandidateDownload.astro';
+import { PORTABLE_HTTP_CONFIG, PORTABLE_STDIO_CONFIG, STARTER_ENV_FILE, STDIO_SHELL_COMMAND, VERIFY_PROMPT } from '../../../data/clients.js';
+import { previewCandidate } from '../../../data/installation-preview.js';
+import { DOCKER_HUB_IMAGE, INSTALL_COMPOSE_URL, INSTALL_IMAGE, INSTALLATION_SOURCE_URL } from '../../../data/install.js';
 import { RELEASE_TAG, RELEASE_URL } from '../../../data/project.js';
+import { REPOSITORY_URL } from '../../../data/repository.js';
 
-komodo-mcp is a single Rust executable. Your MCP client can launch it over stdio or connect to a persistent HTTP service. Each instance calls your Komodo Core API with one API key and secret.
+You need Docker running Linux containers on amd64 or arm64, an MCP client, and access to **Komodo Core 2.3.2 with Periphery 2.3.2**. Give a dedicated Core account Read on a Stack you recognize and create an API key for it. [Prepare Core credentials](/getting-started/komodo-credentials/)
 
-## Choose an installation path
+Choose [Docker stdio](#docker-stdio) when your client can start a container on this machine. Choose [Docker Compose](#docker-compose) for a persistent HTTP endpoint. Both routes use the same image and expose the same three read-only tools.
 
-Use native stdio when your MCP client launches a process. Choose Docker Compose for a persistent endpoint that authenticates each MCP request with a bearer token.
+## Prepare the image and credentials
 
-<InstallMethods />
+Use a private working directory on your Docker host. The shell examples below work on macOS and Linux.
 
-## Connect and read your stacks
+```sh title="Create the working directory and private environment file"
+mkdir -m 700 komodo-mcp && cd komodo-mcp && (umask 077 && touch komodo.env)
+```
 
-Choose a [Core identity](/getting-started/komodo-credentials/) with Read access to the Stacks you want to inspect. Set its address, API key, and secret in the server environment. For HTTP, configure a separate inbound bearer token and put it in your MCP client. The [installation guide](/docs/self-hosted-beta/) has commands for each path.
+{previewCandidate ? <>
+  <p><strong>Documentation preview.</strong> Both routes below use the signed image built from <code>{previewCandidate.revision}</code>, which reports version <code>{previewCandidate.version}</code>. The <a href="https://komodo-mcp.com/getting-started/">live guide</a> uses the verified public image.</p>
+  <CandidateDownload />
+</> : <>
+  <p>Pull the verified image by digest. Docker picks the variant for your host.</p>
+  <Code lang="sh" title="Pull the image" code={`docker pull ${INSTALL_IMAGE}`} />
+</>}
 
-After initialization, run `tools/list`. Call `list_stacks` with `{}`. To investigate a Stack, copy its returned ID into `get_stack` and `stack_diagnose`. The [three-tool triage walkthrough](/docs/operator-quickstart/#discover-and-diagnose-with-three-tools) includes the expected discovery results and the arguments for each read.
+Open `komodo.env` in a text editor. Replace the three Core placeholders below. Use a URL reachable **from the container**. The address `localhost` inside it points back to the container. A Core host on your LAN can use its regular DNS name. With Docker Desktop, `host.docker.internal` can reach a service on the host when its listener and certificate allow that address. For a private CA, [mount your trusted certificate bundle](/docs/container/#trust-a-private-core-ca).
 
-To verify the three-tool restriction in a client that supports direct calls, request the read-only `list_deployments` tool with `{}`. This instance should reject the call as an unknown tool.
+<Code lang="text" title="komodo.env" code={STARTER_ENV_FILE} />
 
-Set `KOMODO_ENABLED_TOOLS=list_stacks,get_stack,stack_diagnose` before starting either transport to use the three-tool triage configuration. To keep your usual tool set except image history, leave `KOMODO_ENABLED_TOOLS` unset, set `KOMODO_DISABLED_TOOLS=get_image_history` in the server environment, and restart. [Configuration reference](/reference/configuration/#select-individual-tools)
+Keep this file outside your repository. The client needs its absolute path. Print it with `printf '%s/komodo.env\n' "$PWD"`.
 
-## Release and source
+<span id="native-stdio" class="legacy-anchor" aria-hidden="true"></span>
 
-The beta downloads include checksums and <a href={INSTALLATION_SOURCE_URL}>matching Corresponding Source</a>. To build the current published <a href={RELEASE_URL}>{RELEASE_TAG} release</a> from its Git tag, use the pinned Rust toolchain. See the [native stdio source-build guide](/getting-started/stdio/).
+## Docker stdio
 
-<Code lang="sh" title="Build a tagged release" code={`git clone https://github.com/enthouan/komodo-mcp.git
-cd komodo-mcp
-git checkout ${RELEASE_TAG}
-cargo build --locked --release --bin komodo-mcp`} />
+Configure your MCP client to start Docker with the image you prepared above. Docker keeps stdin open with `-i`, leaves stdout for MCP, and removes the container when the session ends. Use the arguments shown, without a TTY or a published port. This route needs only the Core credentials.
 
-<CardGrid>
-  <LinkCard title="Native stdio" description="Synthetic demo, real-Core launch, startup probe, and diagnostics." href="/getting-started/stdio/" />
-  <LinkCard title="Troubleshooting" description="Separate build, client, Core authentication, permission, reachability, and timeout problems." href="/guides/troubleshooting/" />
-</CardGrid>
+The client runs this command from its stdio configuration.
+
+<Code lang="sh" title="Docker stdio command" code={STDIO_SHELL_COMMAND} />
+
+For Claude Code, add this entry to the project's `.mcp.json` and replace `/absolute/path/to/komodo.env` with the printed path. Some desktop apps need the full path to Docker in `command`. Find it with `command -v docker`.
+
+<Code lang="json" title=".mcp.json" code={PORTABLE_STDIO_CONFIG} />
+
+Start a fresh client session, approve the server and [verify your first read](#verify-your-first-read). The [client setup guide](/getting-started/clients/#docker-stdio) has Docker recipes for Codex, Claude Code, Claude Desktop, VS Code and OpenCode.
+
+## Docker Compose
+
+Use Docker Compose v2 with the image and private working directory prepared above. Download its matching Compose file and make a private copy of the Core settings for the HTTP service.
+
+<Code lang="sh" title="Prepare the Compose service" code={`curl --fail --show-error --location --output compose.yaml ${INSTALL_COMPOSE_URL}
+cp -p komodo.env .env`} />
+
+Generate a separate inbound bearer with `openssl rand -hex 32`. Save the 64-character result in your HTTP client’s credential store and put the same value in `.env`. Append these two lines, replacing the token placeholder. Keep the Core settings and read-only grants. If a value contains a dollar sign, wrap it in single quotes in the Compose `.env` file so Compose passes it literally. Use a shell with no conflicting exported Komodo settings.
+
+<Code lang="text" title="Append to .env" code={`KOMODO_MCP_IMAGE=${INSTALL_IMAGE}
+KOMODO_HTTP_TOKENS=<paste the generated token here>`} />
+
+```sh title="Start and check the listener"
+docker compose --env-file .env config --quiet &&
+  docker compose --env-file .env up -d --wait komodo-mcp
+docker compose --env-file .env ps komodo-mcp
+```
+
+When the service is healthy, add a **Streamable HTTP** server in your MCP client. A client on this host connects to `http://127.0.0.1:3000/mcp` and sends `Authorization: Bearer <inbound MCP client token>` on each request. The server keeps the Core credentials. For a remote client, use a trusted HTTPS reverse proxy. [Container settings and health check](/docs/container/)
+
+For Claude Code, make the client token available as `KOMODO_MCP_BEARER` in the environment that launches the client and add the following entry to `.mcp.json`. For a browser client, also configure its exact origin in `KOMODO_HTTP_ALLOWED_ORIGINS` on the server. [Client configuration syntax](https://code.claude.com/docs/en/mcp#environment-variable-expansion-in-mcpjson) · [HTTP settings](/reference/configuration/#authenticated-streamable-http)
+
+<Code lang="json" title=".mcp.json" code={PORTABLE_HTTP_CONFIG} />
+
+For another client, use its [Streamable HTTP configuration](/getting-started/clients/#streamable-http). Open a session with the bearer and [verify your first read](#verify-your-first-read).
+
+## Verify your first read
+
+In a fresh chat, ask your client for one Stack and approve the `list_stacks` call.
+
+<blockquote><p>{VERIFY_PROMPT}</p></blockquote>
+
+Check the returned name and state against the Stack in Core. If your client shows the underlying MCP messages, use these checks.
+
+1. Open a fresh session. Check the initialization response for `serverInfo.name` equal to `komodo-mcp` and version <code>{previewCandidate?.version ?? RELEASE_TAG.slice(1)}</code>.
+2. Run `tools/list`. Expect exactly `get_stack`, `list_stacks` and `stack_diagnose`.
+3. Call `list_stacks` with the arguments below. A successful response contains up to one Stack in `result.structuredContent.items`. Check its ID or name against the inventory visible to the account. If you expected a Stack and the first page is empty, check the account's Core Read grants.
+
+```json title="tools/call parameters"
+{"name":"list_stacks","arguments":{"page":0,"page_size":1}}
+```
+
+See the [tool catalog](/reference/tools/), [troubleshooting](/guides/troubleshooting/) and [support policy](/docs/stable-support/).
+
+## Release files
+
+{previewCandidate ? <p>The <a href={`${REPOSITORY_URL}/actions/runs/${previewCandidate.nativeRun}`}>source build</a> contains the Corresponding Source for this image (SHA-256 <code>{previewCandidate.sourceSha256}</code>). Find its OCI archive and signed image evidence in the <a href={`${REPOSITORY_URL}/actions/runs/${previewCandidate.containerRun}`}>container distribution run</a>.</p> : <p>The <a href={RELEASE_URL}>{RELEASE_TAG} release</a> includes the <a href={INSTALLATION_SOURCE_URL}>matching Corresponding Source archive</a>. The image includes the license and third-party notices under <code>/usr/share/doc/komodo-mcp/</code>.</p>}
+
+See [image verification](/docs/container/#verify-an-image) for the build evidence or [build from source](/getting-started/stdio/#build-and-launch).
+
+{DOCKER_HUB_IMAGE && <>
+  <p>The <a href="https://hub.docker.com/r/enthouan/komodo-mcp">Docker Hub mirror</a> serves the same verified image. Use this pin as the final Docker stdio argument or as <code>KOMODO_MCP_IMAGE</code> in Compose.</p>
+  <Code lang="sh" title="Pull the verified image from Docker Hub" code={`docker pull ${DOCKER_HUB_IMAGE}`} />
+</>}

@@ -2,6 +2,8 @@
 
 A v1 release contains one uploaded archive, `komodo-mcp-v<VERSION>-source.tar.gz`. Use its [signed verification record](stable-verification.md) to match the source hash and image pin before rebuilding. Docker stdio and Compose run the same Linux image.
 
+For a new installation, follow the [Docker stdio and Compose guide](https://komodo-mcp.com/getting-started/).
+
 ## Historical native packages
 
 Each archived v0.8/v0.9 distribution contains one archive per exercised native target, a matching source archive, `SHA256SUMS`, `LICENSE` and `THIRD-PARTY-NOTICES`. The native filename is `komodo-mcp-v<VERSION>-<TARGET>.tar.gz`. The source filename is `komodo-mcp-v<VERSION>-source.tar.gz`. Each archive extracts into a directory with the same name as the archive minus `.tar.gz`.

@@ -32,7 +32,7 @@ export const GET: APIRoute = async ({ site }) => {
   const body = [
     "# komodo-mcp",
     "",
-    "> An independent, self-hosted Rust Model Context Protocol server for Komodo. It runs over stdio and uses the caller's own Komodo Core credentials and permissions.",
+    "> An independent, self-hosted Rust Model Context Protocol server for Komodo Core. MCP clients connect to the same image over Docker stdio or authenticated Streamable HTTP with Compose. Each tool call uses the configured Core account’s permissions.",
     "",
     DISCLAIMER,
     "",

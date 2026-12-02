@@ -3,10 +3,9 @@ title: Compatibility evidence
 description: What has actually been verified for komodo-mcp clients, the MCP protocol, Komodo Core versions, and platforms, and what remains unverified.
 ---
 
-import { Aside } from '@astrojs/starlight/components';
 import RepositorySection from '../../../components/RepositorySection.astro';
 import { CLIENT_SETUPS } from '../../../data/clients.js';
-import { MCP_PROTOCOL_VERSION, RMCP_VERSION, RUST_TOOLCHAIN } from '../../../data/project.js';
+import { MCP_PROTOCOL_VERSION, RMCP_VERSION } from '../../../data/project.js';
 
 A reviewed configuration records the client's setup syntax. Initialization and discovery show that the client connected and listed tools. A fixture call checks the response against synthetic Core data. A live call exercises the named workflow against a running Core with the reported permissions and service versions.
 
@@ -20,7 +19,7 @@ A reviewed configuration records the client's setup syntax. Initialization and d
     {CLIENT_SETUPS.map((client) => (
       <tr>
         <td><a href={`/getting-started/clients/#${client.key}`}>{client.label}</a></td>
-        <td>Reviewed <time datetime={client.reviewed}>{client.reviewed}</time></td>
+        <td>Docker stdio recipe reviewed <time datetime={client.reviewed}>{client.reviewed}</time></td>
         <td>Not recorded</td>
         <td>Not recorded</td>
       </tr>
@@ -40,11 +39,9 @@ A reviewed configuration records the client's setup syntax. Initialization and d
   </tbody>
 </table>
 
-The `komodo-mcp-disposable-candidate` 1 client exercised native stdio and authenticated Streamable HTTP against running Core and Periphery 2.3.2 on Linux x86-64. The `komodo-inventory-benchmark` 1 client checked seven live Stacks over stdio on Intel macOS. [Exact packages, protocols and workflows](/docs/v0-9-0-compatibility/)
+The [HTTP client settings](/getting-started/clients/#streamable-http) were checked against the linked client documentation on November 30, 2026. The named clients have no recorded HTTP first-read results.
 
-<Aside type="note" title="Client checks on 2026-11-16">
-  Claude Code 2.1.228 parsed the `.mcp.json` recipe and listed its command and environment with `claude mcp get`, but the session was not approved or connected, so no connection is claimed. A Codex CLI 0.151.0 run could not start a model turn in the test environment, so no Codex result is claimed either. Reports of successful connections are welcome as [issues](/reference/reporting-issues/).
-</Aside>
+Codex CLI 0.151.0 parsed the Docker command and complete argument array with `codex mcp get`. The table distinguishes reviewed client configuration from an end-to-end read through that client. The [support matrix](/docs/stable-support/) records which packaged images and transports have been exercised against Core. [Historical native executable tests](/docs/v0-9-0-compatibility/)
 
 ## MCP protocol
 
@@ -54,19 +51,10 @@ The repository's compiled-stdio tests initialize the actual executable with prot
 
 For the disposable Core/Periphery setup and cleanup procedure, see the [operation walkthrough](/docs/operations-walkthrough/).
 
-<RepositorySection id="readme-version-evidence" />
+<RepositorySection id="source-version-evidence" />
 
 ## Platforms
 
-The [native distribution workflow](https://github.com/enthouan/komodo-mcp/blob/main/.github/workflows/native-distribution.yml) builds the locked Rust {RUST_TOOLCHAIN} application from its source archive on each target, then exercises the extracted executable against a synthetic Core fixture.
+A Docker host can run Linux directly or provide a Linux engine through Docker Desktop. Both native Linux architectures passed a bounded Stack read against disposable Core 2.3.2 over Docker stdio and authenticated Compose HTTP. Earlier Docker Desktop runs covered native amd64 and emulated arm64. [Image runtime checks](https://github.com/enthouan/komodo-mcp/actions/runs/46813861269/attempts/1) · [Docker Desktop walkthroughs](https://github.com/enthouan/komodo-mcp/issues/52#issuecomment-7327111171)
 
-| Target | Native test host | Runtime requirement |
-| --- | --- | --- |
-| Linux x86-64 | Ubuntu 24.04, x86-64 | 64-bit Linux with the static musl executable |
-| Linux arm64 | Ubuntu 24.04, arm64 | 64-bit Linux with the static musl executable |
-| macOS Intel | macOS 15, Intel | macOS 15 or later |
-| macOS Apple silicon | macOS 15, Apple silicon | macOS 15 or later |
-
-The [container distribution workflow](https://github.com/enthouan/komodo-mcp/blob/main/.github/workflows/container-distribution.yml) exercises the same multi-platform OCI archive on native Ubuntu 24.04 runners for `linux/amd64` and `linux/arm64`, using authenticated HTTP discovery and an inventory read through Compose. See [native binaries and matching source](/docs/distribution/) and [Docker Compose installation](/docs/container/) for setup and verification. Windows and other targets have no recorded build or runtime coverage.
-
-See the [native downloads and supported platforms](/docs/self-hosted-beta/#native-stdio).
+Check the [support matrix](/docs/stable-support/#platforms-transports-and-clients) for your client and transport, then [install the pinned image](/getting-started/).

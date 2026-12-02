@@ -7,11 +7,13 @@ notes: short, categorized bullets with links to the relevant pull requests.
 
 ### Added
 
-- Check supported platform, Core, and client combinations and follow the rehearsed native or Compose upgrade and rollback from v0.9.0. ([#156](https://github.com/enthouan/komodo-mcp/pull/156), [#158](https://github.com/enthouan/komodo-mcp/pull/158))
+- Check supported Core and client versions and rehearse upgrades and rollbacks before changing installations. ([#156](https://github.com/enthouan/komodo-mcp/pull/156), [#158](https://github.com/enthouan/komodo-mcp/pull/158))
+- Verify the Corresponding Source and multi-platform image against signed build records and software bills of materials. ([#159](https://github.com/enthouan/komodo-mcp/pull/159), [#169](https://github.com/enthouan/komodo-mcp/pull/169))
+- Preview Docker Hub mirror changes from a verified GHCR digest and recover a partial copy through the protected writer. ([#157](https://github.com/enthouan/komodo-mcp/pull/157), [#168](https://github.com/enthouan/komodo-mcp/pull/168), [#170](https://github.com/enthouan/komodo-mcp/pull/170))
 
 ### Changed
 
-- Install the published v0.9.0 baseline from version-matched native downloads and a verified GHCR image pin. ([#154](https://github.com/enthouan/komodo-mcp/pull/154))
+- Run the same digest-pinned image over Docker stdio or authenticated Compose HTTP and rebuild its executable from the vendored source archive. ([#154](https://github.com/enthouan/komodo-mcp/pull/154), [#169](https://github.com/enthouan/komodo-mcp/pull/169))
 
 ## v0.9.0
 

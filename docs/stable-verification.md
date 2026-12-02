@@ -2,6 +2,8 @@
 
 From v1.0.0, the GitHub Release includes one uploaded file, `komodo-mcp-v<VERSION>-source.tar.gz`. This Corresponding Source archive contains the locked build inputs, offline build instructions, license and third-party notices. Use the image digest in the release notes to verify the same Linux amd64/arm64 image that passed Docker stdio and Compose HTTP checks.
 
+The [installation guide](https://komodo-mcp.com/getting-started/) gives the verified image pin and Compose instructions.
+
 ## Verify the source and image
 
 Use an empty working directory, Git, curl, Python 3.11+ and a GitHub CLI with `gh attestation verify --source-digest` support. The source, registry content and Sigstore trust roots are publicly readable. These steps work without an Actions artifact or registry login.

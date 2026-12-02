@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
+import { CATALOG_CATEGORIES, CATALOG_ENTRIES } from "../../src/data/catalog-search.js";
 import { DISCLAIMER } from "../../src/data/publication.js";
 import { LICENSE_URL, REPOSITORY_URL } from "../../src/data/repository.js";
 import { standaloneSchema, toolPageId } from "../../src/data/tool-catalog.js";
@@ -49,6 +50,41 @@ it("publishes every registered tool with its grants, effect hints and complete s
       expect(JSON.parse(textContent(block)), name).toEqual(standaloneSchema(TOOL_CATALOG, key));
     }
     if (name === "execute_terminal") expect(text).toContain("omits outputSchema in discovery");
+  }
+});
+
+it("separates discovery grants from the grants to apply a nonempty Build or Schedule update", async () => {
+  for (const [name, guide] of [
+    ["apply_build_update", "/docs/builds/#scope-and-minimum-permissions"],
+    ["apply_schedule_update", "/docs/schedules/#preview-and-apply"],
+  ] as const) {
+    const { document } = await readRoute(`/${toolPageId(name)}/`);
+    const text = normalizedText(document);
+    expect(text).toContain("To expose this tool in tools/list, enable KOMODO_ALLOW_CONFIGURATION_EDIT=true.");
+    expect(text).toContain("Applying a nonempty patch also requires KOMODO_ALLOW_OPERATE=true");
+    expect(anchorHrefs(document)).toContain(guide);
+  }
+  const { document } = await readRoute("/reference/tools/list_stacks/");
+  expect(normalizedText(document)).toContain("The default local grants allow this tool to appear in tools/list.");
+  expect(normalizedText(document)).not.toContain("Applying a nonempty patch");
+});
+
+it("previews the actual category counts and tools on the homepage", async () => {
+  const { document } = await readRoute("/");
+  const preview = required(elements(document, (el) => attribute(el, "data-catalog-preview") !== undefined)[0], "homepage catalog preview");
+  const rows = elements(preview, (el) => attribute(el, "data-catalog-preview-row") !== undefined);
+  expect(rows).toHaveLength(5);
+  expect(normalizedText(preview)).toContain(`Showing ${rows.length} of ${CATALOG_CATEGORIES.length} categories.`);
+  for (const row of rows) {
+    const category = required(attribute(row, "data-category"), "preview category");
+    const names = CATALOG_ENTRIES.filter((tool) => tool.category === category).map((tool) => tool.name);
+    const count = required(elements(row, (el) => el.tagName === "strong")[0], category);
+    expect(normalizedText(count)).toBe(String(names.length));
+    const samples = normalizedText(required(elements(row, (el) => el.tagName === "dd")[0], category)).match(/\b[a-z]+(?:_[a-z]+)+\b/g);
+    expect(samples).toHaveLength(Math.min(4, names.length));
+    for (const name of samples ?? []) expect(names).toContain(name);
+    if (category === "stack") expect(samples).toContain("stack_diagnose");
+    if (category === "resource_sync") expect(samples).toContain("review_resource_sync_pending");
   }
 });
 
@@ -241,6 +277,9 @@ describe("SEO and machine-readable publication output", () => {
     expect(llms).not.toMatch(/\]\(\//);
     expect(llms).not.toContain("undefined");
     expect(llms).not.toContain("404");
+    expect(llms).not.toContain("/docs/self-hosted-beta");
+    const search = JSON.parse(await readDist("pagefind/pagefind-entry.json"));
+    expect(search.languages.en.page_count).toBe(DOCUMENT_ROUTES.length);
   });
 });
 
@@ -259,8 +298,17 @@ describe("Cloudflare-static publication contracts", () => {
     expect(headers).not.toMatch(/X-Robots-Tag/i);
   });
 
-  it("ships no legacy redirects from other projects", async () => {
-    await expect(readDist("_redirects")).rejects.toThrow();
+  it("redirects the retired installation route to the current guide and preserves its anchors", async () => {
+    const retired = "/docs/self-hosted-beta";
+    expect((await readDist("_redirects")).trim().split(/\r?\n/)).toEqual([
+      `${retired} /getting-started/ 301`,
+      `${retired}/ /getting-started/ 301`,
+    ]);
+    expect(existsSync(routeOutputPath(`${retired}/`))).toBe(false);
+    const { document } = await readRoute("/getting-started/");
+    for (const fragment of ["native-stdio", "docker-compose"]) {
+      expect(findById(document, fragment)).toHaveLength(1);
+    }
   });
 });
 
