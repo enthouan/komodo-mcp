@@ -133,7 +133,8 @@ describe("installation and client accuracy", () => {
 
   it("launches one digest over Docker stdio in every client with credentials in a private file", () => {
     const expectedArgs = [
-      "run", "--rm", "-i", "--no-healthcheck", "--env-file", DOCKER_ENV_FILE_PLACEHOLDER,
+      "run", "--rm", "-i", ...(!previewCandidate && RELEASE_TAG === "v0.9.0" ? ["--no-healthcheck"] : []),
+      "--env-file", DOCKER_ENV_FILE_PLACEHOLDER,
       "--env", "KOMODO_TRANSPORT=stdio", INSTALL_IMAGE,
     ];
     expect(STARTER_ENV_FILE.split("\n")).toContain("KOMODO_ENABLED_TOOLS=list_stacks,get_stack,stack_diagnose");

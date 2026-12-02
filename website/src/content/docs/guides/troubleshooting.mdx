@@ -4,7 +4,7 @@ description: Tell apart build and startup failures, client connection problems, 
 ---
 
 import { Aside, Code } from '@astrojs/starlight/components';
-import { INSTALL_IMAGE } from '../../../data/install.js';
+import { STDIO_SHELL_COMMAND } from '../../../data/clients.js';
 import { KOMODO_CLIENT_VERSION } from '../../../data/project.js';
 import { INSTALLATION_RELEASE_TAG } from '../../../data/publication.js';
 
@@ -13,7 +13,7 @@ Start with the server's stderr. The executable writes only safe diagnostics ther
 <Aside type="tip" title="Isolate startup in a shell">
   From the directory containing `komodo.env`, run the same image with stdin closed and stderr redirected to a local file. A working Core connection passes the startup probe. The session then ends because no MCP initialization arrived.
 
-  <Code lang="sh" title="Check Docker stdio startup" code={`docker run --rm -i --no-healthcheck --env-file "$PWD/komodo.env" --env KOMODO_TRANSPORT=stdio ${INSTALL_IMAGE} < /dev/null 2> komodo-mcp-startup.log`} />
+  <Code lang="sh" title="Check Docker stdio startup" code={`${STDIO_SHELL_COMMAND} < /dev/null 2> komodo-mcp-startup.log`} />
 </Aside>
 
 ## Build and executable problems

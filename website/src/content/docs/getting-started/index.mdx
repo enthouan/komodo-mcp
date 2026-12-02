@@ -5,7 +5,7 @@ description: Run Komodo MCP from a pinned Docker image over stdio or authenticat
 
 import { Code } from '@astrojs/starlight/components';
 import CandidateDownload from '../../../components/CandidateDownload.astro';
-import { PORTABLE_HTTP_CONFIG, PORTABLE_STDIO_CONFIG, STARTER_ENV_FILE, VERIFY_PROMPT } from '../../../data/clients.js';
+import { PORTABLE_HTTP_CONFIG, PORTABLE_STDIO_CONFIG, STARTER_ENV_FILE, STDIO_SHELL_COMMAND, VERIFY_PROMPT } from '../../../data/clients.js';
 import { previewCandidate } from '../../../data/installation-preview.js';
 import { DOCKER_HUB_IMAGE, INSTALL_COMPOSE_URL, INSTALL_IMAGE, INSTALLATION_SOURCE_URL } from '../../../data/install.js';
 import { RELEASE_TAG, RELEASE_URL } from '../../../data/project.js';
@@ -45,7 +45,7 @@ Configure your MCP client to start Docker with the image you prepared above. Doc
 
 The client runs this command from its stdio configuration.
 
-<Code lang="sh" title="Docker stdio command" code={`docker run --rm -i --no-healthcheck --env-file "$PWD/komodo.env" --env KOMODO_TRANSPORT=stdio ${INSTALL_IMAGE}`} />
+<Code lang="sh" title="Docker stdio command" code={STDIO_SHELL_COMMAND} />
 
 For Claude Code, add this entry to the project's `.mcp.json` and replace `/absolute/path/to/komodo.env` with the printed path. Some desktop apps need the full path to Docker in `command`. Find it with `command -v docker`.
 
@@ -99,7 +99,7 @@ See the [tool catalog](/reference/tools/), [troubleshooting](/guides/troubleshoo
 
 ## Release files
 
-{previewCandidate ? <p>The <a href={`${REPOSITORY_URL}/actions/runs/${previewCandidate.nativeRun}`}>source build</a> contains the Corresponding Source for this image. Find its OCI archive and signed image evidence in the <a href={`${REPOSITORY_URL}/actions/runs/${previewCandidate.containerRun}`}>container distribution run</a>.</p> : <p>The <a href={RELEASE_URL}>{RELEASE_TAG} release</a> includes the <a href={INSTALLATION_SOURCE_URL}>matching Corresponding Source archive</a>. The image includes the license and third-party notices under <code>/usr/share/doc/komodo-mcp/</code>.</p>}
+{previewCandidate ? <p>The <a href={`${REPOSITORY_URL}/actions/runs/${previewCandidate.nativeRun}`}>source build</a> contains the Corresponding Source for this image (SHA-256 <code>{previewCandidate.sourceSha256}</code>). Find its OCI archive and signed image evidence in the <a href={`${REPOSITORY_URL}/actions/runs/${previewCandidate.containerRun}`}>container distribution run</a>.</p> : <p>The <a href={RELEASE_URL}>{RELEASE_TAG} release</a> includes the <a href={INSTALLATION_SOURCE_URL}>matching Corresponding Source archive</a>. The image includes the license and third-party notices under <code>/usr/share/doc/komodo-mcp/</code>.</p>}
 
 See [image verification](/docs/container/#verify-an-image) for the build evidence or [build from source](/getting-started/stdio/#build-and-launch).
 

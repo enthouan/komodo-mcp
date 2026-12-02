@@ -55,4 +55,6 @@ For the disposable Core/Periphery setup and cleanup procedure, see the [operatio
 
 ## Platforms
 
-Both Docker stdio and Compose returned the expected Stack from live Core 2.3.2 using the signed image from `097ae189`. The checks ran on Docker Desktop with native `linux/amd64` and emulated `linux/arm64`. See the [walkthrough records](https://github.com/enthouan/komodo-mcp/issues/52) for artifact identities and first reads. The Docker host can run Linux directly or provide a Linux engine through Docker Desktop. See [the supported combinations and test environments](/docs/stable-support/#platforms-transports-and-clients) before relying on a particular client, architecture or workflow. [Install with Docker stdio or Compose](/getting-started/)
+A Docker host can run Linux directly or provide a Linux engine through Docker Desktop. Both native Linux architectures passed a bounded Stack read against disposable Core 2.3.2 over Docker stdio and authenticated Compose HTTP. Earlier Docker Desktop runs covered native amd64 and emulated arm64. [Image runtime checks](https://github.com/enthouan/komodo-mcp/actions/runs/46813861269/attempts/1) · [Docker Desktop walkthroughs](https://github.com/enthouan/komodo-mcp/issues/52#issuecomment-7327111171)
+
+Check the [support matrix](/docs/stable-support/#platforms-transports-and-clients) for your client and transport, then [install the pinned image](/getting-started/).

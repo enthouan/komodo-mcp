@@ -3,8 +3,11 @@ import { PUBLISHED_RELEASE_TAG } from "./publication.js";
 import { REPOSITORY_URL } from "./repository.js";
 
 // Add a digest after receipt-based public verification on the release tracking issue.
-const verifiedImages: Readonly<Record<string, { ghcr: string; dockerHub?: string }>> = {
-  "v0.9.0": { ghcr: "sha256:0dac5c0d80dd463c8d4eed87a8538606f2059988eb90862f8404177016ab3b21" },
+const verifiedImages: Readonly<Record<string, { ghcr: string; dockerHub?: string; hasImageHealthcheck?: boolean }>> = {
+  "v0.9.0": {
+    ghcr: "sha256:0dac5c0d80dd463c8d4eed87a8538606f2059988eb90862f8404177016ab3b21",
+    hasImageHealthcheck: true,
+  },
 };
 const publishedImage = verifiedImages[PUBLISHED_RELEASE_TAG];
 if (!publishedImage) {
@@ -18,6 +21,8 @@ export const RELEASE_IMAGE = `ghcr.io/enthouan/komodo-mcp:${PUBLISHED_RELEASE_TA
 export const DOCKER_HUB_IMAGE = !previewCandidate && publishedImage.dockerHub
   ? `docker.io/enthouan/komodo-mcp:${PUBLISHED_RELEASE_TAG.slice(1)}@${publishedImage.dockerHub}`
   : undefined;
+export const STDIO_RUN_ARGS = ["run", "--rm", "-i"];
+if (!previewCandidate && publishedImage.hasImageHealthcheck) STDIO_RUN_ARGS.push("--no-healthcheck");
 export const INSTALL_IMAGE = previewCandidate
   ? `komodo-mcp-candidate@${previewCandidate.indexDigest}`
   : RELEASE_IMAGE;

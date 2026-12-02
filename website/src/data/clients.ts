@@ -1,4 +1,4 @@
-import { INSTALL_IMAGE } from "./install.js";
+import { INSTALL_IMAGE, STDIO_RUN_ARGS } from "./install.js";
 
 export type ClientKey = "codex" | "claude-code" | "claude-desktop" | "vscode" | "opencode";
 export type ClientIcon = "openai" | "claude" | "vscode" | "opencode";
@@ -34,9 +34,11 @@ KOMODO_ALLOW_PRUNE=false
 KOMODO_ALLOW_TERMINAL=false`;
 
 export const DOCKER_STDIO_ARGS = [
-  "run", "--rm", "-i", "--no-healthcheck",
+  ...STDIO_RUN_ARGS,
   "--env-file", DOCKER_ENV_FILE_PLACEHOLDER, "--env", "KOMODO_TRANSPORT=stdio", INSTALL_IMAGE,
 ];
+
+export const STDIO_SHELL_COMMAND = `docker ${STDIO_RUN_ARGS.join(" ")} --env-file "$PWD/komodo.env" --env KOMODO_TRANSPORT=stdio ${INSTALL_IMAGE}`;
 
 function dockerClientConfig(entry: Record<string, unknown>) {
   return JSON.stringify({ mcpServers: { komodo: entry } }, null, 2);
