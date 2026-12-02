@@ -2,6 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { posix } from "node:path";
 import GithubSlugger from "github-slugger";
 import { OPERATOR_GUIDES, operatorGuideRoute } from "../data/operator-guides.js";
+import { CANONICAL_WEBSITE_URL } from "../data/publication.js";
 import { REPOSITORY_SECTIONS } from "../data/repository-sections.js";
 import { repositoryFileUrl } from "../data/repository.js";
 
@@ -46,6 +47,11 @@ export function rewriteRepositoryLink(
   sourcePath: string,
   repositoryRoot: string,
 ): string {
+  // Keep navigation inside the same deploy when rendering the GitHub documentation.
+  if (target.startsWith(CANONICAL_WEBSITE_URL)) {
+    const url = new URL(target);
+    if (!url.pathname.startsWith("//")) return url.pathname + url.search + url.hash;
+  }
   if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("//")) return target;
 
   const hashIndex = target.indexOf("#");

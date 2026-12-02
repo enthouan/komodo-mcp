@@ -5,7 +5,7 @@ import { CATALOG_CATEGORIES, CATALOG_ENTRIES } from "../../src/data/catalog-sear
 import { CLIENT_SETUPS, DOCKER_ENV_FILE_PLACEHOLDER, STARTER_ENV_FILE, VERIFY_PROMPT } from "../../src/data/clients.js";
 import { CAPABILITY_VARIABLES, CONFIGURATION_VARIABLES } from "../../src/data/configuration.js";
 import { checkPagesPublication } from "../../src/data/publication.js";
-import { INSTALL_COMPOSE_URL, INSTALL_IMAGE, INSTALLATION_SOURCE_URL, RELEASE_IMAGE } from "../../src/data/install.js";
+import { DOCKER_HUB_IMAGE, INSTALL_COMPOSE_URL, INSTALL_IMAGE, INSTALLATION_SOURCE_URL, RELEASE_IMAGE } from "../../src/data/install.js";
 import { installationCandidate, previewCandidate } from "../../src/data/installation-preview.js";
 import { OPERATOR_GUIDES } from "../../src/data/operator-guides.js";
 import {
@@ -91,6 +91,8 @@ describe("installation and client accuracy", () => {
     expect(text).toContain(INSTALL_COMPOSE_URL);
     expect(INSTALL_COMPOSE_URL).toContain(`/${previewCandidate?.revision ?? RELEASE_TAG}/compose.yaml`);
     expect(text).toContain("openssl rand -hex 32");
+    expect(anchorHrefs(guide.document).includes("https://hub.docker.com/r/enthouan/komodo-mcp")).toBe(Boolean(DOCKER_HUB_IMAGE));
+    if (DOCKER_HUB_IMAGE) expect(text).toContain(`docker pull ${DOCKER_HUB_IMAGE}`);
     expect(text).toContain(`Komodo Core ${KOMODO_CLIENT_VERSION} with Periphery ${KOMODO_CLIENT_VERSION}`);
     if (previewCandidate) {
       expect(INSTALL_IMAGE).toBe(`komodo-mcp-candidate@${previewCandidate.indexDigest}`);
@@ -183,6 +185,16 @@ describe("installation and client accuracy", () => {
 });
 
 describe("canonical documentation sources", () => {
+  it("keeps the native migration and rollback on the same website deployment", async () => {
+    const guide = await readRoute("/docs/migrate-native/");
+    const links = anchorHrefs(guide.document);
+    expect(links).toContain("/getting-started/#prepare-the-image-and-credentials");
+    expect(links).toContain("/getting-started/clients/");
+    expect(links).toContain("/docs/container/#trust-a-private-core-ca");
+    expect(links).toContain("/docs/upgrade-v1/");
+    expect(normalizedVisibleText(guide.document)).toContain("Roll back to the native executable");
+  });
+
   it("registers every repository guide exactly once except the GitHub installation stub", async () => {
     const files = (await readdir(new URL("docs/", `file://${repositoryRoot}`)))
       .filter((file) => file.endsWith(".md"))

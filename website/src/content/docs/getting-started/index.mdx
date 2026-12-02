@@ -7,7 +7,7 @@ import { Code } from '@astrojs/starlight/components';
 import CandidateDownload from '../../../components/CandidateDownload.astro';
 import { PORTABLE_HTTP_CONFIG, PORTABLE_STDIO_CONFIG, STARTER_ENV_FILE, VERIFY_PROMPT } from '../../../data/clients.js';
 import { previewCandidate } from '../../../data/installation-preview.js';
-import { INSTALL_COMPOSE_URL, INSTALL_IMAGE, INSTALLATION_SOURCE_URL } from '../../../data/install.js';
+import { DOCKER_HUB_IMAGE, INSTALL_COMPOSE_URL, INSTALL_IMAGE, INSTALLATION_SOURCE_URL } from '../../../data/install.js';
 import { RELEASE_TAG, RELEASE_URL } from '../../../data/project.js';
 import { REPOSITORY_URL } from '../../../data/repository.js';
 
@@ -102,3 +102,8 @@ See the [tool catalog](/reference/tools/), [troubleshooting](/guides/troubleshoo
 {previewCandidate ? <p>The <a href={`${REPOSITORY_URL}/actions/runs/${previewCandidate.nativeRun}`}>source build</a> contains the Corresponding Source for this image. Find its OCI archive and signed image evidence in the <a href={`${REPOSITORY_URL}/actions/runs/${previewCandidate.containerRun}`}>container distribution run</a>.</p> : <p>The <a href={RELEASE_URL}>{RELEASE_TAG} release</a> includes the <a href={INSTALLATION_SOURCE_URL}>matching Corresponding Source archive</a>. The image includes the license and third-party notices under <code>/usr/share/doc/komodo-mcp/</code>.</p>}
 
 See [image verification](/docs/container/#verify-an-image) for the build evidence or [build from source](/getting-started/stdio/#build-and-launch).
+
+{DOCKER_HUB_IMAGE && <>
+  <p>The <a href="https://hub.docker.com/r/enthouan/komodo-mcp">Docker Hub mirror</a> serves the same verified image. Use this pin as the final Docker stdio argument or as <code>KOMODO_MCP_IMAGE</code> in Compose.</p>
+  <Code lang="sh" title="Pull the verified image from Docker Hub" code={`docker pull ${DOCKER_HUB_IMAGE}`} />
+</>}

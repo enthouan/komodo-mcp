@@ -73,6 +73,7 @@ export const OPERATOR_GUIDE_GROUPS = [
     guides: [
       { slug: "stable-support", label: "Stable support policy", description: "Check your platform, Core version, MCP client and transport against the tested stable contract." },
       { slug: "upgrade-v1", label: "Change or restore an image pin", description: "Pin a Docker image, restart the service or client, and verify its identity and access." },
+      { slug: "migrate-native", label: "Move a native client to Docker", description: "Switch a v0.8.0 or v0.9.0 executable to Docker stdio and keep a working rollback." },
     ],
   },
   {

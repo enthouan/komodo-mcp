@@ -3,14 +3,21 @@ import { PUBLISHED_RELEASE_TAG } from "./publication.js";
 import { REPOSITORY_URL } from "./repository.js";
 
 // Add a digest after receipt-based public verification on the release tracking issue.
-const verifiedImageDigests: Readonly<Record<string, string>> = {
-  "v0.9.0": "sha256:0dac5c0d80dd463c8d4eed87a8538606f2059988eb90862f8404177016ab3b21",
+const verifiedImages: Readonly<Record<string, { ghcr: string; dockerHub?: string }>> = {
+  "v0.9.0": { ghcr: "sha256:0dac5c0d80dd463c8d4eed87a8538606f2059988eb90862f8404177016ab3b21" },
 };
-const imageDigest = verifiedImageDigests[PUBLISHED_RELEASE_TAG];
-if (!imageDigest) {
+const publishedImage = verifiedImages[PUBLISHED_RELEASE_TAG];
+if (!publishedImage) {
   throw new Error(`Missing verified GHCR digest for ${PUBLISHED_RELEASE_TAG}`);
 }
-export const RELEASE_IMAGE = `ghcr.io/enthouan/komodo-mcp:${PUBLISHED_RELEASE_TAG}@${imageDigest}`;
+if (publishedImage.dockerHub && publishedImage.dockerHub !== publishedImage.ghcr) {
+  throw new Error(`Docker Hub and GHCR digests differ for ${PUBLISHED_RELEASE_TAG}`);
+}
+export const RELEASE_IMAGE = `ghcr.io/enthouan/komodo-mcp:${PUBLISHED_RELEASE_TAG}@${publishedImage.ghcr}`;
+// Record the Hub digest for a release only after its anonymous mirror verification.
+export const DOCKER_HUB_IMAGE = !previewCandidate && publishedImage.dockerHub
+  ? `docker.io/enthouan/komodo-mcp:${PUBLISHED_RELEASE_TAG.slice(1)}@${publishedImage.dockerHub}`
+  : undefined;
 export const INSTALL_IMAGE = previewCandidate
   ? `komodo-mcp-candidate@${previewCandidate.indexDigest}`
   : RELEASE_IMAGE;
