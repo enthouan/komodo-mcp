@@ -1,0 +1,22 @@
+name: Release notes
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  release-notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: enthouan/skills-mcp/mcp-release-notes@7a29cb54563554ec3c5914185b4670209fe37922 # v1.0.0
+        with:
+          base: ${{ github.event.pull_request.base.sha || github.event.before }}

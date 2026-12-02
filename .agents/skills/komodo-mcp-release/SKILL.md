@@ -127,33 +127,22 @@ Tag and Release title are `v` plus the exact application version. SemVer
 prereleases (for example `0.2.0-rc.1`) use `--prerelease` and never become Latest;
 build metadata alone does not imply prerelease.
 
-Keep `## Unreleased` above the latest versioned section in `CHANGELOG.md`.
-Prepare the release cut by moving its reviewed changes into an exact
-`## vX.Y.Z` section and leaving `Unreleased` for subsequent work. If the
-versioned notes already exist, establish this boundary without rewriting the
-reviewed release scope. Publication dates and commit identities belong in the
-GitHub Release and tracking evidence.
+For changelog edits and release cuts, read the shared `mcp-release-notes/SKILL.md`
+at the revision pinned in the [Release notes workflow](../../../.github/workflows/release-notes.yml).
+Run this from the repository root to read that revision.
 
-Write concise, user-facing release notes. Start directly with applicable
-`### Added`, `### Changed` or `### Fixed` headings; omit empty categories. Use a
-handful of bullets, each one short sentence about what users can do or what
-changed. Group related work. End each bullet with PR links verified against
-merged history; issue links do not replace PR links.
-
-Example using shipped komodo-mcp changes:
-
-```markdown
-### Added
-
-- Export selected resources and groups as sanitized, inspection-only TOML. ([#105](https://github.com/enthouan/komodo-mcp/pull/105))
-- Inspect, refresh and review scoped ResourceSync pending changes before applying them. ([#107](https://github.com/enthouan/komodo-mcp/pull/107))
+```sh
+revision=$(sed -n 's|.*uses: enthouan/skills-mcp/mcp-release-notes@\([0-9a-f]\{40\}\).*|\1|p' .github/workflows/release-notes.yml)
+test "${#revision}" -eq 40 &&
+  gh api -H 'Accept: application/vnd.github.raw+json' "repos/enthouan/skills-mcp/contents/mcp-release-notes/SKILL.md?ref=$revision"
 ```
 
-Keep validation commands/results, hashes, fixture/live coverage, permission and
-recovery details, benchmark caveats, distribution boilerplate and deferred work
-in the relevant docs and release-tracking evidence. Include a brief breaking
-change or required migration when it affects users. Apply this format as changes
-are added under `Unreleased`, rather than accumulating implementation reports.
+Apply its editorial rules to `## Unreleased` and each new versioned section.
+The workflow checks these sections against the base revision and verifies the
+PR links when a release section is introduced. Check its result on the release
+PR before merging the cut. Keep previously published sections intact. Use
+this local release procedure for version alignment, artifact verification
+and publication.
 
 For the first release, explicitly summarize shipped scope from history and
 completed issues; do not invent a previous tag. Later releases use the previous
@@ -171,8 +160,9 @@ evidence and validation limits in the supporting docs and tracker. Earlier
 releases retain their original asset-free contract. The v0.8.0 series adds
 four exercised native targets, checksums, license, notices, Corresponding
 Source and the versioned GHCR image. The adapter from #41 must be present
-before a packaged release can be published. For v1.0.0 and later the publisher appends the verified image pin, versioned source
-URL and revision-specific verification instructions to the reviewed notes. The
+before a packaged release can be published. The shared check covers the reviewed
+changelog text. For v1.0.0 and later the publisher appends the verified image
+pin, versioned source URL and revision-specific verification instructions. The
 SHA-256 of the reviewed changelog section and the resulting public body belong
 in the verification record.
 
