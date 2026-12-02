@@ -5,6 +5,8 @@ notes: short, categorized bullets with links to the relevant pull requests.
 
 ## Unreleased
 
+## v1.0.0
+
 ### Added
 
 - Check supported Core and client versions and rehearse upgrades and rollbacks before changing installations. ([#156](https://github.com/enthouan/komodo-mcp/pull/156), [#158](https://github.com/enthouan/komodo-mcp/pull/158))
@@ -13,6 +15,7 @@ notes: short, categorized bullets with links to the relevant pull requests.
 
 ### Changed
 
+- Move existing native clients to Docker stdio with the [migration guide](https://komodo-mcp.com/docs/migrate-native/). ([#160](https://github.com/enthouan/komodo-mcp/pull/160), [#169](https://github.com/enthouan/komodo-mcp/pull/169))
 - Run the same digest-pinned image over Docker stdio or authenticated Compose HTTP and rebuild its executable from the vendored source archive. ([#154](https://github.com/enthouan/komodo-mcp/pull/154), [#169](https://github.com/enthouan/komodo-mcp/pull/169))
 
 ## v0.9.0
