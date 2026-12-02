@@ -475,7 +475,9 @@ class CandidateTests(unittest.TestCase):
                 if client.process.returncode is None:
                     client.process.kill()
                     await client.process.wait()
-        asyncio.run(run('{"method":"notifications/initialized"}'))
+        asyncio.run(run('{"jsonrpc":"2.0","method":"notifications/initialized"}'))
+        with self.assertRaisesRegex(reg.smoke.Failure, "invalid trailing MCP frame"):
+            asyncio.run(run('{"message":"a log written to stdout"}'))
         with self.assertRaisesRegex(reg.smoke.Failure, "output disclosed"):
             asyncio.run(run('{"method":"notifications/message","params":{"data":"fixture-private-marker"}}'))
         with self.assertRaisesRegex(reg.smoke.Failure, "output disclosed"):

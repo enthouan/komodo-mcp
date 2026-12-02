@@ -57,10 +57,6 @@ jobs:
             runner: ubuntu-24.04
           - target: aarch64-unknown-linux-musl
             runner: ubuntu-24.04-arm
-          - target: x86_64-apple-darwin
-            runner: macos-15-intel
-          - target: aarch64-apple-darwin
-            runner: macos-15
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     env:
@@ -79,8 +75,7 @@ jobs:
           toolchain: 1.99.1
           targets: ${{ matrix.target }}
       - name: Install native musl C toolchain
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools cmake ninja-build perl binutils
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential musl-tools cmake ninja-build perl binutils iproute2 util-linux
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: distribution-source-${{ env.REVISION }}-${{ github.run_attempt }}
@@ -89,7 +84,16 @@ jobs:
         run: |
           name="komodo-mcp-v$VERSION-source"
           python3 scripts/distribution_prepare.py extract-source --version "$VERSION" --archive "$RUNNER_TEMP/download/$name.tar.gz" --destination "$RUNNER_TEMP/rebuild"
-          python3 "$RUNNER_TEMP/rebuild/$name/scripts/distribution_build.py" --source "$RUNNER_TEMP/rebuild/$name" --source-archive "$RUNNER_TEMP/download/$name.tar.gz" --target "$TARGET" --revision "$REVISION" --output "$RUNNER_TEMP/native"
+          toolchain_bin="$(dirname "$(rustup which --toolchain 1.99.1 rustc)")"
+          selected_python="$(command -v python3)"
+          python_lib="$("$selected_python" -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')"
+          install -d -m 700 "$RUNNER_TEMP/rebuild-home"
+          # Only loopback is available for the rebuilt executable's MCP check.
+          sudo unshare --net /bin/bash -euc 'ip link set lo up; exec "$@"' offline \
+            /usr/bin/setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups -- /usr/bin/env -i \
+            HOME="$RUNNER_TEMP/rebuild-home" PATH="$toolchain_bin:/usr/bin:/bin" LD_LIBRARY_PATH="$python_lib" \
+            CARGO_BUILD_JOBS=2 CARGO_NET_OFFLINE=true PYTHONDONTWRITEBYTECODE=1 \
+            "$selected_python" "$RUNNER_TEMP/rebuild/$name/scripts/distribution_build.py" --source "$RUNNER_TEMP/rebuild/$name" --source-archive "$RUNNER_TEMP/download/$name.tar.gz" --target "$TARGET" --revision "$REVISION" --output "$RUNNER_TEMP/native"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: distribution-native-${{ matrix.target }}-${{ env.REVISION }}-${{ github.run_attempt }}

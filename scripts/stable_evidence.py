@@ -32,7 +32,11 @@ def read_json(path):
 
 def subjects(scope, record):
     if scope == "native":
-        return {entry["name"]: entry["sha256"] for entry in record["files"]}
+        files = record["files"]
+        if record.get("schema_version") == 2:
+            files = [entry for entry in files if entry["kind"] == "source"]
+            require(len(files) == 1, "expected one Corresponding Source archive")
+        return {entry["name"]: entry["sha256"] for entry in files}
     digests = {IMAGE: record["index_digest"]}
     for platform in ("linux/amd64", "linux/arm64"):
         digests[f"{IMAGE}#{platform}"] = record["platforms"][platform]["manifest_digest"]
@@ -102,12 +106,24 @@ def sbom(scope, record, native_directory):
             "components": list(components.values()), "dependencies": dependencies}
 
 
-def statement(scope, version, revision, digests, run_id, attempt):
+def source_material(record):
+    """Bind container provenance to the bytes and workflow that supplied the source."""
+    name, digest = next(iter(subjects("native", record).items()))
+    require(name == f"komodo-mcp-v{record['version']}-source.tar.gz"
+            and re.fullmatch(r"[0-9a-f]{64}", digest), "invalid signed source archive")
+    return {"name": name, "digest": {"sha256": digest},
+            "uri": f"{REPO_URL}/actions/runs/{record['run_id']}/attempts/{record['run_attempt']}"}
+
+
+def statement(scope, version, revision, digests, run_id, attempt, *, source=None):
     require(VERSION.fullmatch(version) and re.fullmatch("[a-f0-9]{40}", revision), "invalid build identity")
     require(all(type(n) is int and n > 0 for n in (run_id, attempt)), "invalid run identity")
     path = f".github/workflows/{WORKFLOWS[scope]}.yml"
     workflow = f"{REPO_URL}/{path}@{MAIN}"
     materials = [{"uri": f"git+{REPO_URL}@{MAIN}", "digest": {"gitCommit": revision}}]
+    if source is not None:
+        require(scope == "oci", "unexpected additional build material")
+        materials.append(source)
     return {
         "_type": "https://in-toto.io/Statement/v1", "predicateType": PREDICATE,
         "subject": [{"name": name, "digest": {"sha256": d}} for name, d in sorted(digests.items())],
@@ -126,11 +142,15 @@ def prepare(scope, native, container, out):
     path = out / sbom_name
     path.write_text(json.dumps(sbom(scope, record, native), indent=2) + "\n")
     digests = subjects(scope, record) | {sbom_name: sha256(path)}
-    value = statement(scope, record["version"], record["revision"], digests, record["run_id"], record["run_attempt"])
+    source = None
+    if scope == "oci" and record.get("schema_version") == 2:
+        source = source_material(read_json(native / MANIFEST))
+    value = statement(scope, record["version"], record["revision"], digests,
+                      record["run_id"], record["run_attempt"], source=source)
     (out / "statement.json").write_text(json.dumps(value, indent=2) + "\n")
 
 
-def verify(scope, directory, version, revision, digests, *, run=None):
+def verify(scope, directory, version, revision, digests, *, run=None, source=None):
     sbom_name, provenance_name = names(scope)
     sbom_path = directory / sbom_name
     identity = f"{REPO_URL}/.github/workflows/{WORKFLOWS[scope]}.yml@{MAIN}"
@@ -140,14 +160,18 @@ def verify(scope, directory, version, revision, digests, *, run=None):
                "--format", "json"]
     verified = json.loads(subprocess.check_output(command, timeout=120))
     require(len(verified) == 1, "expected one independently verified attestation")
-    value = verified[0]["verificationResult"]["statement"]
+    result = verified[0]["verificationResult"]
+    value = result["statement"]
     invocation = value["predicate"]["runDetails"]["metadata"]["invocationId"]
+    certificate = result["signature"]["certificate"]
+    require(certificate.get("runInvocationURI") == invocation and certificate.get("issuer") == "https://token.actions.githubusercontent.com",
+            "signing certificate does not identify the claimed Actions invocation")
     match = re.fullmatch(re.escape(REPO_URL) + r"/actions/runs/([1-9][0-9]*)/attempts/([1-9][0-9]*)", invocation)
     require(match, "invalid build invocation")
     run_id, attempt = map(int, match.groups())
     require(run is None or (run_id, attempt) == (run["run_id"], run["run_attempt"]),
             "provenance belongs to another workflow run or attempt")
-    expected = statement(scope, version, revision, digests | {sbom_name: sha256(sbom_path)}, run_id, attempt)
+    expected = statement(scope, version, revision, digests | {sbom_name: sha256(sbom_path)}, run_id, attempt, source=source)
     require(value == expected, "signed subjects, source revision or build identity differ from the selected release")
     bom = read_json(sbom_path)
     require((bom["bomFormat"], bom["specVersion"]) == ("CycloneDX", "1.6")

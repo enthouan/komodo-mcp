@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from distribution import DistributionError, MANIFEST, TARGETS, load_manifest, sha256, stem
+from distribution import DistributionError, MANIFEST, LINUX_TARGETS, load_manifest, sha256, stem
 from distribution_archive import archive, extract
 from distribution_build import musl_inputs, native_platform
 from distribution_prepare import assemble
@@ -26,7 +26,7 @@ class DistributionTests(unittest.TestCase):
         self.native.mkdir()
         for name in (stem(self.version,"source")+".tar.gz", "LICENSE", "THIRD-PARTY-NOTICES"):
             (self.source/name).write_bytes(("fixture "+name).encode())
-        for target in TARGETS:
+        for target in LINUX_TARGETS:
             base = stem(self.version,target)
             directory = self.root/base
             directory.mkdir()
@@ -40,20 +40,19 @@ class DistributionTests(unittest.TestCase):
             archive(directory,output)
             file = {"kind":"native","name":output.name,"target":target,"bytes":output.stat().st_size,
                     "sha256":sha256(output),"executable_sha256":sha256(binary)}
-            if target.endswith("-darwin"):
-                file["minimum_macos"] = "15.0"
             (self.native/(target+".json")).write_text(json.dumps({"revision":self.revision,"version":self.version,
                        "source_sha256":sha256(self.source/(stem(self.version,"source")+".tar.gz")),
                        "native":True,"mcp_version":self.version,"file":file}))
         assemble(self.source,self.native,self.bundle,self.revision,self.version,800,2)
 
     def validate(self, **changes):
-        args = dict(revision=self.revision, version=self.version, targets=TARGETS, run_id=800, run_attempt=2)
+        args = dict(revision=self.revision, version=self.version, targets=LINUX_TARGETS, run_id=800, run_attempt=2)
         return load_manifest(self.bundle, **(args | changes))
 
     def test_full_bundle_and_oci_consumer_subset(self):
-        data = self.validate(targets=TARGETS[:2])
-        self.assertEqual(len(data["files"]),8)
+        data = self.validate(targets=LINUX_TARGETS[:1])
+        self.assertEqual(data["schema_version"], 2)
+        self.assertEqual(len(data["files"]),6)
         self.assertEqual({line.split("  ")[1] for line in (self.bundle/"SHA256SUMS").read_text().splitlines()},
                          {e["name"] for e in data["files"] if e["kind"] != "checksums"})
 
@@ -63,7 +62,7 @@ class DistributionTests(unittest.TestCase):
                 self.validate(**change)
 
     def test_native_receipt_from_different_source_archive_is_rejected(self):
-        record=self.native/(TARGETS[0]+".json")
+        record=self.native/(LINUX_TARGETS[0]+".json")
         data=json.loads(record.read_text())
         data["source_sha256"]="f"*64
         record.write_text(json.dumps(data))
@@ -73,12 +72,12 @@ class DistributionTests(unittest.TestCase):
     def test_partial_distribution_cannot_reach_a_consumer(self):
         manifest = self.bundle/MANIFEST
         data = json.loads(manifest.read_text())
-        omitted = next(e for e in data["files"] if e.get("target") == TARGETS[-1])
+        omitted = next(e for e in data["files"] if e.get("target") == LINUX_TARGETS[-1])
         data["files"].remove(omitted)
         (self.bundle/omitted["name"]).unlink()
         manifest.write_text(json.dumps(data))
         with self.assertRaisesRegex(DistributionError,"artifact count"):
-            self.validate(targets=TARGETS[:2])
+            self.validate(targets=LINUX_TARGETS[:1])
 
     def test_rejects_substituted_assets_and_unsafe_names(self):
         manifest = self.bundle/MANIFEST
@@ -105,7 +104,7 @@ class DistributionTests(unittest.TestCase):
             self.validate()
 
     def test_archive_is_deterministic_and_preserves_executable_mode(self):
-        base=stem(self.version,TARGETS[0])
+        base=stem(self.version,LINUX_TARGETS[0])
         copied=self.root/"again.tar.gz"
         archive(self.root/base,copied)
         self.assertEqual(sha256(copied),sha256(self.native/(base+".tar.gz")))

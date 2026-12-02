@@ -2,7 +2,7 @@
 
 Both supported connections use the same digest-pinned Linux image on amd64 or arm64. [Install the image and connect your MCP client](https://komodo-mcp.com/getting-started/).
 
-With Docker stdio, the client starts `docker run --rm -i` with its private environment file, `--no-healthcheck` and `--env KOMODO_TRANSPORT=stdio`. Docker attaches stdin and stdout to the client. The MCP server exits on stdin EOF and Docker removes the container.
+With Docker stdio, the client starts `docker run --rm -i` with its private environment file and `--env KOMODO_TRANSPORT=stdio`. Docker attaches stdin and stdout to the client. The MCP server exits on stdin EOF and Docker removes the container. The v1 image scopes its HTTP health check to Compose. The launch recipe for the published v0.9.0 image disables its built-in HTTP check for stdio.
 
 ## Run the Compose service
 
@@ -65,7 +65,7 @@ services:
 
 ## Verify an image
 
-Use the full digest-pinned image reference from the [installation guide](https://komodo-mcp.com/getting-started/). The index digest identifies the image across platforms. The platform manifest identifies the variant Docker selects for your host. [Verify the index, platform digests, provenance and SBOM](stable-verification.md#verify-the-container-and-its-sbom).
+Use the full digest-pinned image reference from the [installation guide](https://komodo-mcp.com/getting-started/). The index digest identifies the image across platforms. The platform manifest identifies the variant Docker selects for your host. [Verify the index, platform digests, provenance and SBOM](stable-verification.md#verify-the-source-and-image).
 
 Every image contains its matching `LICENSE`, `THIRD-PARTY-NOTICES`, CA attribution
 and `SOURCE.txt` under `/usr/share/doc/komodo-mcp/`. The OCI labels and
@@ -74,3 +74,5 @@ Releases. The executable and these files can be copied out with `docker cp` from
 a container created with `docker create`.
 
 Find the public image and Corresponding Source in the [installation guide](https://komodo-mcp.com/getting-started/#release-files). The release verification record identifies the tested index digest and its platform manifests.
+
+The source workflow builds the two Linux executables from the same vendored archive. Both native runners exercise the resulting image over stdio and authenticated HTTP against disposable Core. The release receipt connects those workflow runs to the source hash, runtime version, index digest and both platform manifests. [Build and rebuild details](distribution.md)
