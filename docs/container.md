@@ -58,8 +58,11 @@ its TLS certificate.
 The Container distribution workflow waits for the successful standalone Native
 distribution at the same revision. It verifies the immutable GitHub artifact
 ID and SHA-256 and uses its exact two Linux executables. On a manual run from
-main, select the exact native run ID and attempt that the release will use. Both native architectures exercise the same
-OCI archive through Compose. The `komodo-mcp-oci-<revision>` Actions artifact
+main, select the exact native run ID and attempt that the release will use. Linux amd64 and arm64 each exercise the same
+OCI archive through Docker stdio and authenticated Compose HTTP. Both
+transports initialize, discover tools and perform a bounded Stack read against
+disposable Core. Stdio exits when the client closes stdin. Compose checks the
+HTTP listener and rejects requests with missing or incorrect bearer tokens. The `komodo-mcp-oci-<revision>` Actions artifact
 contains the archive and `oci-receipt.json`. The receipt records the repository
 revision, Cargo version, workflow run and attempt, versioned image reference,
 index digest, platform manifest and config digests, executable SHA-256, and
@@ -80,6 +83,8 @@ Use one authorized publisher per version. GHCR's standard manifest PUT has no
 atomic create-if-absent guarantee across independent publishers. A private
 package or a registry access failure requires a successful anonymous
 verification before the release is complete.
+
+For v1 releases, [verify the signed source and image evidence](stable-verification.md) using the digest-derived public artifact in GHCR.
 
 To preview, publish, or retry a Docker Hub release, follow the
 [Docker Hub publishing runbook](releases/dockerhub.md).

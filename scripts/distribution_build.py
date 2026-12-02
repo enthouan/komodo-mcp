@@ -184,11 +184,10 @@ def build(source, output, target, *, revision=None, source_archive=None):
             shutil.copyfile(source/name,bundle/name)
         (bundle/"README.md").write_text(
             f"# komodo-mcp {version}\n\nTarget: {target}\nRevision: {info['revision']}\n\n"
-            "Verify this archive against the SHA256SUMS from the same distribution. Extract it and configure "
-            "your MCP client to launch the included komodo-mcp executable using stdio. Supply KOMODO_ADDRESS, "
-            "KOMODO_API_KEY and KOMODO_API_SECRET in the client environment.\n\n"
-            f"Matching source: komodo-mcp-v{version}-source.tar.gz from the same distribution. "
-            f"Build and install instructions: https://github.com/{REPOSITORY}/blob/{info['revision']}/docs/distribution.md\n")
+            "This executable is an internal build input for the Komodo MCP image. Launch the image through "
+            "Docker stdio for a local MCP client or Compose for an authenticated HTTP endpoint.\n\n"
+            f"Corresponding Source: komodo-mcp-v{version}-source.tar.gz\n"
+            f"Build instructions: https://github.com/{REPOSITORY}/blob/{info['revision']}/docs/distribution.md\n")
         tar = output / (bundle.name+".tar.gz")
         archive(bundle,tar)
         extracted = extract(tar,tmp/"extracted",bundle.name)/"komodo-mcp"
