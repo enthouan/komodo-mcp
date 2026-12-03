@@ -11,8 +11,6 @@ With Docker stdio, the client starts a container for its MCP session. With Compo
 
 When you select a new image, save the current pin, private configuration and expected first read. Follow [Change or restore an image pin](/docs/upgrade-v1/) for the stdio client arguments, Compose recreate command and checks to run after a restart.
 
-If your client currently launches a v0.8.0 or v0.9.0 executable, follow [Move a native client to Docker stdio](/docs/migrate-native/) to save the working installation and change how your client launches it.
-
 ## Change grants
 
 Grants are read only at startup. Edit `KOMODO_ALLOW_OPERATE`, `KOMODO_ALLOW_CONFIGURATION_EDIT`, `KOMODO_ALLOW_PRUNE`, or `KOMODO_ALLOW_TERMINAL` in the private environment file. Reconnect the stdio client or recreate the Compose service. Each value must be exactly `true` or `false`; anything else fails startup safely.
