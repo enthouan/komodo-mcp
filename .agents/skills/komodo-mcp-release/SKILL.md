@@ -127,22 +127,7 @@ Tag and Release title are `v` plus the exact application version. SemVer
 prereleases (for example `0.2.0-rc.1`) use `--prerelease` and never become Latest;
 build metadata alone does not imply prerelease.
 
-For changelog edits and release cuts, read the shared `mcp-release-notes/SKILL.md`
-at the revision pinned in the [Release notes workflow](../../../.github/workflows/release-notes.yml).
-Run this from the repository root to read that revision.
-
-```sh
-revision=$(sed -n 's|.*uses: enthouan/skills-mcp/mcp-release-notes@\([0-9a-f]\{40\}\).*|\1|p' .github/workflows/release-notes.yml)
-test "${#revision}" -eq 40 &&
-  gh api -H 'Accept: application/vnd.github.raw+json' "repos/enthouan/skills-mcp/contents/mcp-release-notes/SKILL.md?ref=$revision"
-```
-
-Apply its editorial rules to `## Unreleased` and each new versioned section.
-The workflow checks these sections against the base revision and verifies the
-PR links when a release section is introduced. Check its result on the release
-PR before merging the cut. Keep previously published sections intact. Use
-this local release procedure for version alignment, artifact verification
-and publication.
+Read the [shared release skill (v0.1.0)](https://github.com/enthouan/skills-mcp/blob/v0.1.0/release/SKILL.md) when preparing release notes or cutting a release.
 
 For the first release, explicitly summarize shipped scope from history and
 completed issues; do not invent a previous tag. Later releases use the previous
@@ -160,9 +145,8 @@ evidence and validation limits in the supporting docs and tracker. Earlier
 releases retain their original asset-free contract. The v0.8.0 series adds
 four exercised native targets, checksums, license, notices, Corresponding
 Source and the versioned GHCR image. The adapter from #41 must be present
-before a packaged release can be published. The shared check covers the reviewed
-changelog text. For v1.0.0 and later the publisher appends the verified image
-pin, versioned source URL and revision-specific verification instructions. The
+before a packaged release can be published. For v1.0.0 and later the publisher appends the verified image pin, versioned source
+URL and revision-specific verification instructions to the reviewed notes. The
 SHA-256 of the reviewed changelog section and the resulting public body belong
 in the verification record.
 
@@ -252,19 +236,6 @@ rerun `validate` above. Wait for **CI** and **Inventory benchmark** main-push
 runs at that exact commit, plus any other applicable required checks/statuses.
 Record run URLs/results. Preserve the captured SHA if main advances; do not
 silently substitute the newer tip.
-
-Before publication, dispatch **Release notes** from `main` to validate the
-selected version at that captured commit, including releases whose changelog
-section was prepared in an earlier PR.
-
-```sh
-gh workflow run release-notes.yml --repo enthouan/komodo-mcp --ref main \
-  -f release="v$version" -f commit="$commit"
-```
-
-Use the application version without its `v` prefix for `version` and the full
-merged SHA for `commit`. Require a successful run and record its URL beside
-the other release checks before tagging or publishing.
 
 ## Authoritative publication and read-back
 
