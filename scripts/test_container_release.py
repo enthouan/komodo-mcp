@@ -175,6 +175,13 @@ class CandidateChecks(unittest.TestCase):
             self.root, version=VERSION, revision=REVISION, distribution=self.distribution
         )
 
+    def test_image_source_links_follow_the_published_version_contract(self):
+        repo = "https://github.com/enthouan/komodo-mcp"
+        self.assertEqual(oci.source_url("0.9.0"), repo + "/releases/download/v0.9.0/komodo-mcp-v0.9.0-source.tar.gz")
+        tag = repo + "/tree/v1.0.0-rc.1"
+        self.assertEqual(oci.source_url("1.0.0-rc.1"), tag)
+        self.assertIn(tag + "/docs/distribution.md", oci.listing("1.0.0-rc.1"))
+
     def test_verified_archive_matches_both_native_release_files(self):
         self.assertEqual(self.load(), self.receipt)
         self.distribution["files"][1]["executable_sha256"] = "0" * 64

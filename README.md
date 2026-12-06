@@ -19,6 +19,6 @@ See the [source build and fixture demo](docs/reference/building.md), [runtime co
 
 ## License
 
-Komodo MCP is licensed under [GPL-3.0-or-later](LICENSE). The image and its version-matched Corresponding Source include the license and third-party notices. Find the pinned image and source archive in the [installation guide](https://komodo-mcp.com/getting-started/).
+Komodo MCP is licensed under [GPL-3.0-or-later](LICENSE). The image includes the license and third-party notices. Find the pinned image and matching source in the [installation guide](https://komodo-mcp.com/getting-started/), and the pinned dependency, runtime source and notice preparation steps in [Build from tagged source](docs/distribution.md#build-from-tagged-source).
 
 The [Starlight patch notice](patches/starlight-LICENSE.txt) covers the website search component patch. The generated client icons carry their Font Awesome Free attribution in `client-icons.css`.

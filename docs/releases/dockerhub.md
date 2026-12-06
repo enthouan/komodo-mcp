@@ -4,6 +4,17 @@ The manual release publisher builds the GitHub Release and promotes the tested i
 The Docker Hub workflow publishes that image by its verified index digest, starting with
 v1.0.0. If publishing to Docker Hub fails, you can retry it independently.
 
+When the mirror is enabled for a release, add `--dockerhub-mirror` to the
+primary `scripts/release.py publish` command. Its Installation appendix keeps
+GHCR as the default and links Docker Hub beside the installation guide. Record
+mirror publication as pending in the publication receipt and release tracking
+record until this workflow confirms the public exact-version tag matches the
+verified GHCR digest. The mirror run supplies the verified result separately;
+record it on the release issue and enable the website link after read-back.
+The primary release body stays identical during receipt-based recovery. A GHCR-only
+release can precede the first selected mirror. Advance `latest` only after verifying
+the newest eligible stable release. Prereleases publish their exact tag only.
+
 | Tag or pin | Meaning |
 | --- | --- |
 | `ghcr.io/enthouan/komodo-mcp:v1.0.0` | Primary release image verified in #51 |
@@ -31,7 +42,7 @@ python3 scripts/release.py dockerhub --version "$version" --commit "$revision" \
 ```
 
 Inspect the preview log. It identifies the annotated tag object on main, release, current
-Hub digests, platform and referrer digests and proposed writes. It hashes the sole uploaded Corresponding Source archive, reads the evidence tag derived from the index digest and verifies both inventories and both signed provenance bundles against the GHCR graph. A reader streams the
+Hub digests, platform and referrer digests and proposed writes. It requires zero uploaded GitHub assets and checks both automatic source downloads against the release commit, reads the evidence tag derived from the index digest and verifies both inventories and both signed provenance bundles against the GHCR graph. A reader streams the
 configurations and layers and verifies their sizes and digests with anonymous registry access.
 The [pinned registry client](https://github.com/regclient/regclient/releases/tag/v0.11.7)
 discovers additional OCI referrers. GitHub access for release metadata and proof verification

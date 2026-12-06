@@ -5,7 +5,7 @@ import { CATALOG_CATEGORIES, CATALOG_ENTRIES } from "../../src/data/catalog-sear
 import { CLIENT_SETUPS, DOCKER_ENV_FILE_PLACEHOLDER, STARTER_ENV_FILE, VERIFY_PROMPT } from "../../src/data/clients.js";
 import { CAPABILITY_VARIABLES, CONFIGURATION_VARIABLES } from "../../src/data/configuration.js";
 import { checkPagesPublication } from "../../src/data/publication.js";
-import { DOCKER_HUB_IMAGE, INSTALL_COMPOSE_URL, INSTALL_IMAGE, INSTALLATION_SOURCE_URL, RELEASE_IMAGE } from "../../src/data/install.js";
+import { DOCKER_HUB_IMAGE, INSTALL_COMPOSE_URL, INSTALL_IMAGE, INSTALLATION_SOURCE_URL, RELEASE_IMAGE, installationSourceUrl } from "../../src/data/install.js";
 import { installationCandidate, previewCandidate } from "../../src/data/installation-preview.js";
 import { OPERATOR_GUIDES } from "../../src/data/operator-guides.js";
 import {
@@ -101,7 +101,16 @@ describe("installation and client accuracy", () => {
       expect(INSTALL_IMAGE).toBe(RELEASE_IMAGE);
       expect(text).toContain(`docker pull ${RELEASE_IMAGE}`);
       expect(anchorHrefs(guide.document)).toContain(INSTALLATION_SOURCE_URL);
-      expect(INSTALLATION_SOURCE_URL).toContain(`/${RELEASE_TAG}/komodo-mcp-${RELEASE_TAG}-source.tar.gz`);
+      expect(INSTALLATION_SOURCE_URL).toBe(installationSourceUrl(RELEASE_TAG));
+    }
+  });
+
+  it("links new release source tags and retains historical source bundles", () => {
+    const repository = "https://github.com/enthouan/komodo-mcp";
+    expect(installationSourceUrl("v1.0.0")).toBe(`${repository}/tree/v1.0.0`);
+    expect(installationSourceUrl("v1.1.0-rc.1")).toBe(`${repository}/tree/v1.1.0-rc.1`);
+    for (const tag of ["v0.8.0", "v0.9.0"]) {
+      expect(installationSourceUrl(tag)).toBe(`${repository}/releases/download/${tag}/komodo-mcp-${tag}-source.tar.gz`);
     }
   });
 
