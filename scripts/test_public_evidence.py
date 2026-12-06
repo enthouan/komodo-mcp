@@ -115,6 +115,8 @@ class PublicEvidenceTests(unittest.TestCase):
         self.assertEqual(confirmed, independent["manifest_digest"])
         mirrored = public.verify_mirror(self.registry, self.version, self.revision, self.index, self.platforms, self.source)
         self.assertEqual(independent, mirrored)
+        self.assertEqual(independent, public.verify_mirror(self.registry, self.version, self.revision,
+                                                           self.index, self.platforms))
 
     def test_conflicting_immutable_manifest_is_never_replaced(self):
         self.registry.manifests[self.tag] = b"conflicting immutable object"

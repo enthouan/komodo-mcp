@@ -11,8 +11,8 @@ Every release has an annotated Git tag and a GitHub Release titled exactly
 `vX.Y.Z`, with notes from `CHANGELOG.md`. Starting with the v0.8.0 series,
 including its prereleases, publication requires packaged artifacts and the matching
 two-platform GHCR image. The v0.8 and v0.9 publications retain their original
-native downloads. Starting at v1.0.0 the sole uploaded GitHub Release asset is
-`komodo-mcp-v<VERSION>-source.tar.gz`. GitHub provides automatic tag snapshots separately.
+native downloads. For v1.0.0 and later, GitHub provides the automatic ZIP and tarball for the tag.
+The Releases API must report zero uploaded assets. GHCR is the default image registry.
 The authoritative publisher is
 `python3 scripts/release.py publish`; there is no automatic release workflow.
 Candidate CI cannot publish GitHub Releases or GHCR tags. On trusted main builds its isolated signing jobs can obtain a short-lived OIDC identity for Sigstore. Do not introduce a second publisher. Run
@@ -40,7 +40,10 @@ for a particular merge or publication in that session's evidence.
 
 ### Docker Hub publishing
 
-After the primary `publish` and independent receipt-based `verify` succeed, use the same
+Select `--dockerhub-mirror` on the primary v1+ `publish` command when the cut includes
+the optional Docker Hub mirror. The publisher records that selection and links Docker Hub
+in the installation section. Record the mirror as pending until its exact tag and digest
+pass anonymous verification. After primary publication and receipt-based verification, use the same
 release helper to dispatch a read-only Docker Hub preview. The `dockerhub` command rechecks the
 original publication receipt, including the verified GHCR digest, before dispatch.
 
@@ -127,33 +130,15 @@ Tag and Release title are `v` plus the exact application version. SemVer
 prereleases (for example `0.2.0-rc.1`) use `--prerelease` and never become Latest;
 build metadata alone does not imply prerelease.
 
-Keep `## Unreleased` above the latest versioned section in `CHANGELOG.md`.
-Prepare the release cut by moving its reviewed changes into an exact
-`## vX.Y.Z` section and leaving `Unreleased` for subsequent work. If the
-versioned notes already exist, establish this boundary without rewriting the
-reviewed release scope. Publication dates and commit identities belong in the
-GitHub Release and tracking evidence.
+Read the [shared release skill (v0.1.0)](https://github.com/enthouan/skills-mcp/blob/v0.1.0/release/SKILL.md) when preparing release notes or cutting a release.
 
-Write concise, user-facing release notes. Start directly with applicable
-`### Added`, `### Changed` or `### Fixed` headings; omit empty categories. Use a
-handful of bullets, each one short sentence about what users can do or what
-changed. Group related work. End each bullet with PR links verified against
-merged history; issue links do not replace PR links.
-
-Example using shipped komodo-mcp changes:
-
-```markdown
-### Added
-
-- Export selected resources and groups as sanitized, inspection-only TOML. ([#105](https://github.com/enthouan/komodo-mcp/pull/105))
-- Inspect, refresh and review scoped ResourceSync pending changes before applying them. ([#107](https://github.com/enthouan/komodo-mcp/pull/107))
-```
-
-Keep validation commands/results, hashes, fixture/live coverage, permission and
-recovery details, benchmark caveats, distribution boilerplate and deferred work
-in the relevant docs and release-tracking evidence. Include a brief breaking
-change or required migration when it affects users. Apply this format as changes
-are added under `Unreleased`, rather than accumulating implementation reports.
+For an explicitly authorized historical formatting update, use
+[the historical note migration and verification procedure](../../../docs/releases/historical-notes.md).
+Preserve the original annotated tag, source, publication dates, uploaded assets
+and receipt. The reviewed display-note catalog binds only specific replacement
+bodies to those identities; the receipt's `notes_sha256` continues to identify
+the original tagged changelog. Use updated verification tooling before editing
+historical display prose, then read back the original identities and dates.
 
 For the first release, explicitly summarize shipped scope from history and
 completed issues; do not invent a previous tag. Later releases use the previous
@@ -171,8 +156,11 @@ evidence and validation limits in the supporting docs and tracker. Earlier
 releases retain their original asset-free contract. The v0.8.0 series adds
 four exercised native targets, checksums, license, notices, Corresponding
 Source and the versioned GHCR image. The adapter from #41 must be present
-before a packaged release can be published. For v1.0.0 and later the publisher appends the verified image pin, versioned source
-URL and revision-specific verification instructions to the reviewed notes. The
+before a packaged release can be published. For v1.0.0 and later the publisher appends
+`### Installation` with the versioned GHCR command, platforms, installation, client
+and source guides, followed by `### Verification` with the verified image digest,
+source tag, commit and verification guide. Include the optional Docker Hub link
+when the mirror is selected for this cut. The
 SHA-256 of the reviewed changelog section and the resulting public body belong
 in the verification record.
 
@@ -300,19 +288,17 @@ publication, plus the tested Linux executable hashes. An earlier rehearsal at th
 application version cannot supply release artifacts. The archived receipt
 allows read-only verification after Actions retention ends.
 
-The helper checks the GitHub tag, drafts, uploaded assets and authenticated
-registry state before the first remote write. It creates or resumes a draft,
-uploads only missing names with their original bytes and verifies the entire
-asset set before publishing. The v0.8 and v0.9 releases retain their four
-native archives, Corresponding Source, checksums, license and notices. Validate
-historical receipts against the recorded format and original asset identities.
+Before the first remote write, the helper checks the GitHub tag, drafts, uploaded
+assets and authenticated registry state. For v1.0.0 and later, create or resume
+the draft with zero uploaded assets. After publishing it, anonymously read both
+GitHub-generated source downloads and check their embedded Git revision before
+promoting the image. Confirm the documented source build from a clean candidate
+snapshot. The tagged build guide explains how to fetch locked dependencies and
+pinned runtime and CA sources. The image contains the actual license and notices.
 
-For v1.0.0 and later, require exactly one uploaded release asset, the versioned
-Corresponding Source. Check its GitHub ID, size, public URL and SHA-256 by
-anonymous download. The archive contains the exact tree, locked dependencies,
-vendored inputs, build instructions, GPL license and third-party notices. Both
-Linux executables are internal image inputs built from the extracted archive
-with an empty Cargo cache and external network access disabled.
+The v0.8 and v0.9 releases retain their four native archives, source bundle,
+checksums, license and notices. Their publisher uploads only missing files with
+their original bytes and verifies the original asset IDs, URLs and hashes.
 
 Require both trusted main signing jobs and both Linux architectures' runtime
 results on the exact commit. Each must initialize, discover the expected tools
@@ -321,8 +307,9 @@ authenticated Compose HTTP. Check stdin EOF, successful container removal,
 Compose health, and rejection of missing and incorrect bearers. Promote the
 tested index by digest. Read back the index and the two platform digests anonymously.
 
-The v4 receipt binds the source hash, actual runtime version, image index,
-platform digests and workflow runs to the release commit. The public OCI
+The v5 receipt binds the tagged source links, mirror selection, signed internal build
+input hash, actual runtime version, image index, platform digests and workflow
+runs to the release commit. The public OCI
 artifact at `ghcr.io/enthouan/komodo-mcp:sha256-<index hex>.evidence` carries
 both CycloneDX SBOMs and both signed provenance bundles. Verify its subject,
 manifest and layer digests, then authenticate each signed scope against its
@@ -415,13 +402,13 @@ writes and never blindly retries a write. Identity conflicts stop immediately.
 | Matching published Release and tag | Verify completed state; no publication writes. Finish evidence/tracking only. |
 | Lightweight/wrong-target/wrong-annotation tag, conflicting local/remote objects or Release, or Release without expected tag | Report observed/expected identities and stop before changing anything. |
 
-For a packaged release, retain the original evidence file through each retry.
-Reuse its tag object, Release ID, asset IDs and candidate runs. A partial
-draft resumes with missing expected assets. A mutable published Release can
-receive a missing expected asset when previously recorded identities agree.
-An immutable incomplete Release, conflicting digest, abandoned starter
-upload or changed recorded object needs inspection. A registry version
-without its matching published source also blocks publication. The helper
+Retain the original publication receipt through each retry and reuse its tag
+object, Release ID, candidate runs and mirror selection. For v1+, an unexpected
+uploaded asset or a mismatched source snapshot blocks promotion. Recover the
+v0.8/v0.9 asset set by its original IDs. A partial draft or mutable published
+release may receive missing original files when the recorded identities agree.
+An immutable incomplete release, a conflicting digest or an incomplete upload
+requires inspection. The helper
 reads back each uncertain write and stops after bounded attempts. Never
 clobber an asset or repoint a registry tag. The OCI tag write assumes a
 single authorized publisher. Registry protocols do not provide a general

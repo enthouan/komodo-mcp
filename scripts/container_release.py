@@ -14,6 +14,8 @@ import tarfile
 import tempfile
 import tomllib
 
+from distribution import source_url
+
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "enthouan/komodo-mcp"
 IMAGE = "ghcr.io/" + REPOSITORY
@@ -67,13 +69,9 @@ def public_ref(version):
     return IMAGE + ":" + tag
 
 
-def source_url(version):
-    return (
-        f"https://github.com/{REPOSITORY}/releases/download/v{version}/komodo-mcp-v{version}-source.tar.gz"
-    )
-
-
 def listing(version):
+    if not version.startswith("0."):
+        return f"GPL-3.0-or-later. See the [tagged source and build guide]({source_url(version)}/docs/distribution.md)."
     return f"GPL-3.0-or-later. License and third-party notices accompany the [Corresponding Source]({source_url(version)})."
 
 
@@ -502,9 +500,10 @@ def build_context(context, directory, distribution):
             )
         for name in ("LICENSE", "NOTICE"):
             (docs / "ca" / name).write_bytes(ca[name])
-        (docs / "SOURCE.txt").write_text(
-            "Matching Corresponding Source and build instructions\n" + source_url(version) + "\n"
-        )
+        access = f"Matching source\n{source_url(version)}\n"
+        if not version.startswith("0."):
+            access += f"Build instructions and pinned inputs\n{source_url(version)}/docs/distribution.md\n"
+        (docs / "SOURCE.txt").write_text(access)
         expected[platform] = {
             DOCS + "/" + p.relative_to(docs).as_posix(): sha_file(p) for p in docs.rglob("*") if p.is_file()
         }

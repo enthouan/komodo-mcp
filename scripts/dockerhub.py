@@ -13,7 +13,7 @@ import time
 from container_release import INDEX, REPOSITORY, check, describe, digest, public_ref
 from dockerhub_registry import DESTINATION, SOURCE, Missing, Reader, evidence_graph, graph, repository_public, tag_digest
 import public_evidence
-from release_artifacts import download_url, matches_download_url, verify_public_source
+from release_artifacts import verify_tag_sources
 from release import Git, GitHub, find_release, packaged_notes, stable_policy, verify_latest, version_info
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,28 +75,18 @@ class DockerHubPublisher:
         check(oid and (not self.tag_object or oid == self.tag_object), "annotated release tag is missing or changed")
         self.tag_object = oid
         releases = self.github.releases()
-        expected = packaged_notes(expected, self.revision, self.identifier)
+        expected = packaged_notes(expected, self.revision, self.identifier, dockerhub_mirror=True)
         release = find_release(releases, expected)
         check(release and not release["draft"] and release["published_at"], "expected a published release")
-        self.release_id = release["id"]
+        self.release = release
         latest_id = verify_latest(self.github, expected, release, releases)
         stable, newer = stable_policy(releases, expected)
         eligible = not expected["prerelease"] and not newer and latest_id == release["id"]
         return eligible, stable
 
     def read_public_source(self):
-        name = f"komodo-mcp-v{self.version}-source.tar.gz"
-        url = download_url(self.version, name)
-        assets = self.github.assets(self.release_id)
-        check(len(assets) == 1 and assets[0]["name"] == name, "expected exactly one uploaded source archive")
-        asset = assets[0]
-        check(asset["state"] == "uploaded" and matches_download_url(asset["browser_download_url"], url),
-              "unexpected release source location")
-        checksum = asset.get("digest")
-        if checksum is None:
-            checksum = "sha256:" + self.github.asset_hash(asset["id"])
-        check(checksum == "sha256:" + self.source_sha256, "public source differs from verified release receipt")
-        verify_public_source({"bytes": asset["size"], "url": url, "sha256": self.source_sha256})
+        check(not self.github.assets(self.release["id"]), "expected zero uploaded release assets")
+        verify_tag_sources(self.release, self.revision)
 
     def verify_evidence(self, reader, identity):
         return public_evidence.verify_mirror(reader, self.version, self.revision, self.identifier,
@@ -111,12 +101,6 @@ class DockerHubPublisher:
         check(self.verify_evidence(self.hub, identity) == expected, "Docker Hub evidence changed during verification")
         equivalent(expected_graph, evidence_graph(self.hub, expected, self.identifier))
         return observed
-
-    def check_first_version(self):
-        if self.version != "1.0.0":
-            baseline = tag_digest(self.hub, "1.0.0")
-            check(baseline and baseline == tag_digest(self.source, "v1.0.0"),
-                  "publish and verify v1.0.0 on Docker Hub before later versions")
 
     def source_graph(self):
         check(tag_digest(self.source, "v" + self.hub_tag) == self.identifier,
@@ -176,7 +160,6 @@ class DockerHubPublisher:
 
 
 def reconcile(publisher, write):
-    publisher.check_first_version()
     source = publisher.source_graph()
     proof = publisher.verify_evidence(publisher.source, source)
     check(proof == publisher.evidence_digest, "GHCR evidence differs from verified release receipt")
@@ -230,8 +213,9 @@ def reconcile(publisher, write):
             return observed
 
         current = readback(lambda: publisher.put_latest(raw), checked_latest)
-    print(json.dumps({"verified_hub": identity, "latest": current, "exact_tag": publisher.hub_tag}, indent=2))
-    return plan
+    verified = {"dockerhub_status": "verified", "verified_hub": identity, "latest": current, "exact_tag": publisher.hub_tag}
+    print(json.dumps(verified, indent=2))
+    return {**plan, **verified}
 
 
 def main():

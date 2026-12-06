@@ -5,15 +5,18 @@ notes: short, categorized bullets with links to the relevant pull requests.
 
 ## Unreleased
 
+**Upgrade note.** Before upgrading a v0.8/v0.9 native package installation, [move the client to Docker stdio](https://komodo-mcp.com/docs/migrate-native/) or [build from tagged source](https://komodo-mcp.com/getting-started/stdio/#build-and-launch). New releases provide the container and GitHub's automatic source downloads.
+
 ### Added
 
-- Check supported Core and client versions and rehearse upgrades and rollbacks before changing installations. ([#156](https://github.com/enthouan/komodo-mcp/pull/156), [#158](https://github.com/enthouan/komodo-mcp/pull/158))
-- Verify the Corresponding Source and multi-platform image against signed build records and software bills of materials. ([#159](https://github.com/enthouan/komodo-mcp/pull/159), [#169](https://github.com/enthouan/komodo-mcp/pull/169))
+- Check supported Core and client versions and rehearse upgrades and rollbacks before changing installations. ([Stable support policy](https://komodo-mcp.com/docs/stable-support/) · [Change or restore an image pin](https://komodo-mcp.com/docs/upgrade-v1/) · [#156](https://github.com/enthouan/komodo-mcp/pull/156), [#158](https://github.com/enthouan/komodo-mcp/pull/158))
+- Verify the source inputs and multi-platform image against signed build records and software bills of materials. ([Verify a stable release](https://komodo-mcp.com/docs/stable-verification/) · [#159](https://github.com/enthouan/komodo-mcp/pull/159), [#169](https://github.com/enthouan/komodo-mcp/pull/169), [#171](https://github.com/enthouan/komodo-mcp/pull/171))
 - Preview Docker Hub mirror changes from a verified GHCR digest and recover a partial copy through the protected writer. ([#157](https://github.com/enthouan/komodo-mcp/pull/157), [#168](https://github.com/enthouan/komodo-mcp/pull/168), [#170](https://github.com/enthouan/komodo-mcp/pull/170))
 
 ### Changed
 
-- Run the same digest-pinned image over Docker stdio or authenticated Compose HTTP and rebuild its executable from the vendored source archive. ([#154](https://github.com/enthouan/komodo-mcp/pull/154), [#169](https://github.com/enthouan/komodo-mcp/pull/169))
+- Run the same digest-pinned image over Docker stdio or authenticated Compose HTTP. ([Docker stdio and Compose installation](https://komodo-mcp.com/getting-started/) · [#154](https://github.com/enthouan/komodo-mcp/pull/154), [#169](https://github.com/enthouan/komodo-mcp/pull/169))
+- Build from the tagged source using pinned online dependencies. Releases use GitHub's automatic source ZIP and tarball with zero uploaded assets. ([Build and launch](https://komodo-mcp.com/getting-started/stdio/#build-and-launch) · [#171](https://github.com/enthouan/komodo-mcp/pull/171))
 
 ## v0.9.0
 

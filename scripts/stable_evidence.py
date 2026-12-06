@@ -171,6 +171,13 @@ def verify(scope, directory, version, revision, digests, *, run=None, source=Non
     run_id, attempt = map(int, match.groups())
     require(run is None or (run_id, attempt) == (run["run_id"], run["run_attempt"]),
             "provenance belongs to another workflow run or attempt")
+    if digests is None:
+        # The public tagged source and the vendored input signed by native CI are different archives.
+        name = f"komodo-mcp-v{version}-source.tar.gz"
+        entries = [item["digest"].get("sha256") for item in value["subject"] if item["name"] == name]
+        require(scope == "native" and len(entries) == 1 and isinstance(entries[0], str)
+                and re.fullmatch("[0-9a-f]{64}", entries[0]), "missing signed native build input")
+        digests = {name: entries[0]}
     expected = statement(scope, version, revision, digests | {sbom_name: sha256(sbom_path)}, run_id, attempt, source=source)
     require(value == expected, "signed subjects, source revision or build identity differ from the selected release")
     bom = read_json(sbom_path)

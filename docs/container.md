@@ -69,10 +69,11 @@ Use the full digest-pinned image reference from the [installation guide](https:/
 
 Every image contains its matching `LICENSE`, `THIRD-PARTY-NOTICES`, CA attribution
 and `SOURCE.txt` under `/usr/share/doc/komodo-mcp/`. The OCI labels and
-`SOURCE.txt` point to the versioned Corresponding Source archive on GitHub
-Releases. The executable and these files can be copied out with `docker cp` from
+`SOURCE.txt` point to the exact source tag for v1 and later releases, with
+the build instructions for the pinned dependencies and runtime inputs. Historical
+v0.8/v0.9 images point to their uploaded source bundles. The executable and these files can be copied out with `docker cp` from
 a container created with `docker create`.
 
-Find the public image and Corresponding Source in the [installation guide](https://komodo-mcp.com/getting-started/#release-files). The release verification record identifies the tested index digest and its platform manifests.
+Find the public image and matching source in the [installation guide](https://komodo-mcp.com/getting-started/#release-files). New releases offer GitHub's automatic ZIP and tarball and have zero uploaded assets. The release verification record identifies the tested index digest and its platform manifests.
 
 The source workflow builds the two Linux executables from the same vendored archive. Both native runners exercise the resulting image over stdio and authenticated HTTP against disposable Core. The release receipt connects those workflow runs to the source hash, runtime version, index digest and both platform manifests. [Build and rebuild details](distribution.md)

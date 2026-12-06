@@ -28,7 +28,12 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked --all-targets
-      - run: cargo build --locked --release --bin komodo-mcp
+      - name: Build the documented source installation from a clean Git snapshot
+        run: |
+          mkdir "$RUNNER_TEMP/tag-source"
+          git archive --format=tar HEAD | tar -xf - -C "$RUNNER_TEMP/tag-source"
+          cd "$RUNNER_TEMP/tag-source"
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo build --locked --release --bin komodo-mcp
       - run: cargo build --locked --examples
       - name: Check the full catalog under a restricted tool selection
         env:
