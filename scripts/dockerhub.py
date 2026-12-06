@@ -220,8 +220,9 @@ def reconcile(publisher, write):
             return observed
 
         current = readback(lambda: publisher.put_latest(raw), checked_latest)
-    print(json.dumps({"verified_hub": identity, "latest": current, "exact_tag": publisher.hub_tag}, indent=2))
-    return plan
+    verified = {"dockerhub_status": "verified", "verified_hub": identity, "latest": current, "exact_tag": publisher.hub_tag}
+    print(json.dumps(verified, indent=2))
+    return {**plan, **verified}
 
 
 def main():

@@ -414,6 +414,8 @@ def reconcile_packages(git, github, expected, commit, packages, previous=None,
                 "package_identity": packages.identity}
     if source_layout:
         identity.update(changelog_notes_sha256=changelog_hash, dockerhub_mirror=dockerhub_mirror)
+        if dockerhub_mirror:
+            identity["dockerhub_status_at_publication"] = "pending"
     require(not state or all(state.get(k) == value for k, value in identity.items()),
             "saved release evidence conflicts with this candidate; recover the original run and commit")
     state.update(identity)

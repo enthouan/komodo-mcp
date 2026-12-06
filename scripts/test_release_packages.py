@@ -450,6 +450,7 @@ class SourceImageTests(unittest.TestCase):
     def test_planned_mirror_survives_recovery_and_pending_status_is_conditional(self):
         f = self.fixture
         result = f.run_helper(dockerhub_mirror=True)
+        self.assertEqual(result["dockerhub_status_at_publication"], "pending")
         self.assertIn("[Docker Hub](https://hub.docker.com/r/enthouan/komodo-mcp)", f.hub.items[0]["body"])
         self.assertIn("docker.io/enthouan/komodo-mcp:1.0.0", f.hub.items[0]["body"])
         self.assertEqual(f.run_helper(False, result)["notes_sha256"], result["notes_sha256"])

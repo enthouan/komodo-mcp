@@ -69,10 +69,6 @@ def public_ref(version):
     return IMAGE + ":" + tag
 
 
-def image_source_label(version):
-    return f"https://github.com/{REPOSITORY}" if version.startswith("0.") else source_url(version)
-
-
 def listing(version):
     if not version.startswith("0."):
         return f"GPL-3.0-or-later. See the [tagged source and build guide]({source_url(version)}/docs/distribution.md)."
@@ -263,7 +259,7 @@ def verify_config(config, version, revision, platform, *, source_layout=False):
         "org.opencontainers.image.version": version,
         "org.opencontainers.image.revision": revision,
         "org.opencontainers.image.licenses": "GPL-3.0-or-later",
-        "org.opencontainers.image.source": image_source_label(version),
+        "org.opencontainers.image.source": f"https://github.com/{REPOSITORY}",
     }
     c = config["config"]
     check(
@@ -556,8 +552,6 @@ def assemble(args):
                 "REVISION=" + revision,
                 "--build-arg",
                 "SOURCE_URL=" + source_url(version),
-                "--build-arg",
-                "IMAGE_SOURCE=" + image_source_label(version),
                 "--annotation",
                 "index:org.opencontainers.image.description=" + listing(version),
                 "--output",
