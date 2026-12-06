@@ -374,20 +374,22 @@ def packaged_notes(expected, commit, index_digest, *, dockerhub_mirror=False):
     registry_tag = tag.replace("+", "_")
     image = f"ghcr.io/{REPO}:{registry_tag}"
     guide = "https://komodo-mcp.com/getting-started/"
+    mirror_link = ""
     mirror = ""
     if dockerhub_mirror:
-        mirror = (f"\nOptional mirror: `docker.io/{REPO}:{registry_tag[1:]}`. "
-                  "Check the version tag against the digest below after mirror publication. "
-                  f"[Docker Hub](https://hub.docker.com/r/{REPO})\n")
+        mirror_link = f" · [Docker Hub](https://hub.docker.com/r/{REPO})"
+        mirror = (f"\nMirror publication is tracked separately. Confirm that `docker.io/{REPO}:{registry_tag[1:]}` "
+                  "matches the image digest below before use.\n")
     notes = normalized_notes(expected["notes"]).rstrip() + (
         f"\n\n### Installation\n\n```sh\ndocker pull {image}\n```\n\n"
-        f"Supports `linux/amd64` and `linux/arm64`. [Installation guide]({guide}) · "
+        f"Supports `linux/amd64` and `linux/arm64`. [Installation guide]({guide}){mirror_link} · "
         f"[Connect your MCP client]({guide}clients/)\n"
         f"{mirror}\nBuild from the [tagged source]({repo}/tree/{tag}). "
         f"[Build instructions]({repo}/blob/{commit}/docs/distribution.md)\n"
         f"\n### Verification\n\nImage digest: `{index_digest}`\n\n"
         f"Source tag: [{tag}]({repo}/tree/{tag}) · Source commit: [{commit}]({repo}/commit/{commit})\n\n"
-        f"[Verify the image and provenance]({repo}/blob/{commit}/docs/stable-verification.md)\n"
+        "[Verify the image and provenance](https://komodo-mcp.com/docs/stable-verification/) · "
+        f"[Verification guide at this revision]({repo}/blob/{commit}/docs/stable-verification.md)\n"
     )
     return {**expected, "notes": notes, "notes_sha256": digest(notes.encode())}
 

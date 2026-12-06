@@ -435,6 +435,7 @@ class SourceImageTests(unittest.TestCase):
         self.assertIn("### Verification", body)
         self.assertIn("/tree/v1.0.0", body)
         self.assertNotIn("hub.docker.com", body)
+        self.assertIn("https://komodo-mcp.com/docs/stable-verification/", body)
         self.assertIn("/blob/" + REVISION + "/docs/stable-verification.md", body)
         self.assertEqual(result["evidence_manifest_digest"], self.remote_digest)
         self.assertEqual(result["verified_provenance"], self.provenance)
@@ -451,7 +452,8 @@ class SourceImageTests(unittest.TestCase):
         f = self.fixture
         result = f.run_helper(dockerhub_mirror=True)
         self.assertEqual(result["dockerhub_status_at_publication"], "pending")
-        self.assertIn("[Docker Hub](https://hub.docker.com/r/enthouan/komodo-mcp)", f.hub.items[0]["body"])
+        self.assertIn("[Installation guide](https://komodo-mcp.com/getting-started/) · "
+                      "[Docker Hub](https://hub.docker.com/r/enthouan/komodo-mcp)", f.hub.items[0]["body"])
         self.assertIn("docker.io/enthouan/komodo-mcp:1.0.0", f.hub.items[0]["body"])
         self.assertEqual(f.run_helper(False, result)["notes_sha256"], result["notes_sha256"])
 
