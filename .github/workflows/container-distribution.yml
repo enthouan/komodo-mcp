@@ -87,7 +87,7 @@ jobs:
         with:
           ref: ${{ env.REVISION }}
           persist-credentials: false
-      - uses: docker/setup-docker-action@e43656e248c0bd0647d3f5c195d116aacf6fcaf4 # v4
+      - uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
         with:
           daemon-config: '{"features":{"containerd-snapshotter":true}}'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -154,7 +154,7 @@ jobs:
           ref: ${{ env.REVISION }}
           persist-credentials: false
       - uses: ./.github/actions/setup-regctl
-      - uses: docker/setup-docker-action@e43656e248c0bd0647d3f5c195d116aacf6fcaf4 # v4
+      - uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
         with:
           daemon-config: '{"features":{"containerd-snapshotter":true}}'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
