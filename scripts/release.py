@@ -24,6 +24,7 @@ import stable_evidence
 from release_artifacts import (REPO, CommandError, Packages, ReleaseError, api_file,
                                hash_stream, require, verify_public_source, verify_tag_sources)
 SCHEMA = "komodo-release-validation/v1"
+HISTORICAL_NOTES = Path(__file__).resolve().parents[1] / "docs/releases/historical-notes"
 BUILD_COMMAND = ["cargo", "build", "--locked", "--release", "--bin", "komodo-mcp", "--message-format=json"]
 CHECKS = [
     ["cargo", "fmt", "--all", "--", "--check"],
@@ -239,14 +240,46 @@ class GitHub:
         self.call("release", "upload", tag, str(path), "--repo", REPO)
 
 
-def find_release(releases, expected):
+def approved_historical_notes(observed, expected, commit):
+    """Accept only recorded display edits while retaining the tagged note identity."""
+    if not commit:
+        return False
+    try:
+        catalog = json.loads((HISTORICAL_NOTES / "index.json").read_text())
+        require(catalog.get("schema") == "komodo-historical-release-notes/v1"
+                and catalog.get("repository") == REPO and isinstance(catalog.get("releases"), list),
+                "invalid historical release-note catalog")
+        matches = [r for r in catalog["releases"] if r.get("tag") == expected["tag"]]
+        require(len(matches) <= 1, "duplicate historical release-note record")
+        if not matches:
+            return False
+        record = matches[0]
+        identity = {"release_id": observed["id"], "tag": observed["tag_name"], "commit": commit,
+                    "created_at": observed.get("created_at"), "published_at": observed.get("published_at"),
+                    "original_notes_sha256": expected["notes_sha256"]}
+        if any(record.get(key) != value for key, value in identity.items()):
+            return False
+        body = normalized_notes(observed["body"] or "")
+        body_hash = digest(body.encode())
+        for directory, key in (("before", "previous_display_notes_sha256"), ("", "approved_notes_sha256")):
+            if body_hash == record.get(key):
+                recorded = normalized_notes((HISTORICAL_NOTES / directory / (expected["tag"] + ".md")).read_text())
+                require(digest(recorded.encode()) == record[key], "historical release-note file differs from its approved hash")
+                return body == recorded
+        return False
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ReleaseError(f"cannot read historical release-note approval: {error}") from error
+
+
+def find_release(releases, expected, commit=None):
     matches = [r for r in releases if r["tag_name"] == expected["tag"]]
     require(len(matches) <= 1, f"multiple releases for {expected['tag']}")
     release = matches[0] if matches else None
     if release:
         require(release["name"] == expected["tag"]
                 and release["prerelease"] is expected["prerelease"]
-                and normalized_notes(release["body"] or "") == expected["notes"],
+                and (normalized_notes(release["body"] or "") == expected["notes"]
+                     or approved_historical_notes(release, expected, commit)),
                 f"release conflict: expected {expected['tag']}, prerelease={expected['prerelease']}, "
                 f"notes SHA256={expected['notes_sha256']}; observed {json.dumps(release)}")
         if not packaged_version(expected["version"]):
@@ -260,9 +293,25 @@ def inspect(git, github, expected, commit):
     require(not (local and remote) or local == remote,
             f"tag object conflict: local {local}, remote {remote}")
     releases = github.releases()  # Includes drafts with the preflight's push access.
-    release = find_release(releases, expected)
+    release = find_release(releases, expected, commit)
     require(not release or remote, f"release {release and release['html_url']} exists without expected remote tag")
     return local, remote, release, releases
+
+
+def verify_notes(git, github, expected, commit):
+    """Read-only note/tag check; deliberately makes no artifact-verification claim."""
+    require(github.api("")["full_name"] == REPO, "unexpected GitHub repository")
+    git.accepted_main(commit)
+    _, remote, observed, _ = inspect(git, github, expected, commit)
+    require(remote and observed and not observed["draft"] and observed["published_at"],
+            "release-note verification requires an already published release")
+    return {"schema": "komodo-release-note-verification/v1", "repository": REPO,
+            "verification_scope": ["release notes", "annotated tag"], "artifacts_verified": False,
+            "release_id": observed["id"], "tag": expected["tag"], "tag_object": remote, "commit": commit,
+            "created_at": observed["created_at"], "published_at": observed["published_at"],
+            "notes_sha256": expected["notes_sha256"],
+            "display_notes_sha256": digest(normalized_notes(observed["body"]).encode()),
+            "release_url": observed["html_url"]}
 
 
 def stable_policy(releases, expected):
@@ -329,7 +378,7 @@ def reconcile(git, github, expected, commit, publish=False, sleep=time.sleep):
             except ReleaseError as error:
                 write_error = error
             def published():
-                observed = find_release(github.releases(), expected)
+                observed = find_release(github.releases(), expected, commit)
                 return observed if observed and not observed["draft"] and observed["published_at"] else None
             release = read_back(published, sleep, write_error)
             require(release, f"release publication not verified; original error: {write_error}")
@@ -620,7 +669,7 @@ def write_json(path, data):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("metadata", "validate", "candidate", "publish", "verify", "dockerhub"))
+    parser.add_argument("mode", choices=("metadata", "validate", "candidate", "publish", "verify", "verify-notes", "dockerhub"))
     parser.add_argument("--version", required=True, help="application SemVer without v")
     parser.add_argument("--commit", help="full validated release commit SHA; never a moving ref")
     parser.add_argument("--evidence", type=Path, help="validation JSON, required for validate/publish")
@@ -633,6 +682,10 @@ def main(argv=None):
     parser.add_argument("--dockerhub-mirror", action="store_true",
                         help="include the planned Docker Hub mirror in a new v1+ release")
     args = parser.parse_args(argv)
+    if args.mode == "verify-notes":
+        require(not (args.authorized or args.evidence or args.native_run or args.oci_run
+                     or args.receipt or args.notes_file or args.dockerhub_mirror),
+                "verify-notes accepts only --version, --commit and --output")
     require(not args.dockerhub_mirror or (args.mode == "publish" and version_info(args.version)[0][0] >= 1),
             "--dockerhub-mirror applies only to v1+ publication")
     git = Git(Path.cwd())
@@ -666,6 +719,12 @@ def main(argv=None):
         return
     git.origin()
     github = GitHub()
+    if args.mode == "verify-notes":
+        result = verify_notes(git, github, expected, args.commit)
+        if args.output:
+            write_json(args.output, result)
+        print(json.dumps(result, indent=2))
+        return
     workflows = None
     if args.mode == "publish":
         require(args.authorized, "publication requires existing user authorization and --authorized")

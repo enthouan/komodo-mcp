@@ -1,0 +1,106 @@
+{
+  "schema": "komodo-historical-release-notes/v1",
+  "repository": "enthouan/komodo-mcp",
+  "releases": [
+    {
+      "release_id": 442131054,
+      "tag": "v0.1.0",
+      "commit": "0e961898411bab67516e2825d79c51799d7846bc",
+      "created_at": "2026-11-11T19:37:07Z",
+      "published_at": "2026-11-11T19:37:11Z",
+      "original_notes_sha256": "eeb879eca7389c6d9b4f1a67aed097f8d971232da9a72ea92f09440b704f415b",
+      "previous_display_notes_sha256": "eef5ed75f53bb9e02d3081d7ae79867b86c62a2310de09fbcbd2b050337efb6e",
+      "approved_notes_sha256": "6200cf865b9cf0a694aaf01a55daa4a1dc4643e9d672f219c8dbcf7bae94444d"
+    },
+    {
+      "release_id": 443502059,
+      "tag": "v0.2.0",
+      "commit": "fd0c135a9c87b4e58ecc4221472c2f90a56dddd4",
+      "created_at": "2026-11-12T20:58:44Z",
+      "published_at": "2026-11-12T20:58:51Z",
+      "original_notes_sha256": "10c1d79da4f6ac61121804e74302303a7c2034eb3bcb88d6295fb3d3dff85379",
+      "previous_display_notes_sha256": "e3b146311f9a0ba01652dbb72dd48b1ebe31b603837e72f5b6cbe6184c848b6e",
+      "approved_notes_sha256": "4e7303321e8f32abc6b8659d09e566b6d9b21f37b20b129efe4c06ae3a5fff11"
+    },
+    {
+      "release_id": 443898158,
+      "tag": "v0.3.0",
+      "commit": "c0f0910cf13ea3cdaed79b4573d4704495bad02f",
+      "created_at": "2026-11-13T06:37:43Z",
+      "published_at": "2026-11-13T06:38:16Z",
+      "original_notes_sha256": "b250919cfe0b1d7016175cd1c29f17b56c26fb967d1ec349cb8c57c0882bf9c9",
+      "previous_display_notes_sha256": "b9eaccf016291225a1729a0eb7b6ae92deaa1b90c351714209fcc7ef1e7557ad",
+      "approved_notes_sha256": "5040277ca2bc207312dc9ba1d389d5ae37628300dd3ff9566b3473e7bc39c83b"
+    },
+    {
+      "release_id": 443946012,
+      "tag": "v0.3.1",
+      "commit": "ba4c9746ee3b605ae223b74ca57b473613daefe6",
+      "created_at": "2026-11-13T07:42:43Z",
+      "published_at": "2026-11-13T07:42:48Z",
+      "original_notes_sha256": "7bb85ee07b5e270b68fa25892d9fba5c8516f1f92db3032c6a11d276d268e392",
+      "previous_display_notes_sha256": "73d0f1bdef958858e65aa96d7bc951e0d7a720b47571e72a22d8cfffb8940a3d",
+      "approved_notes_sha256": "de0e84c58d47ebb84f131395a5a20481e830b14069d5230fc9c4b7dc94bc97e0"
+    },
+    {
+      "release_id": 444791497,
+      "tag": "v0.4.0",
+      "commit": "f4e11137b0cd0dd8cf06ac4a26afbfc391695938",
+      "created_at": "2026-11-13T22:11:47Z",
+      "published_at": "2026-11-13T22:11:52Z",
+      "original_notes_sha256": "312f9e446fd2b817d71c8a141d7502152fd1bda05f69ab2287c0bd14bd7b7513",
+      "previous_display_notes_sha256": "8a8cdc312ae1de230661e283896109ab5f58ecef76ffaa9ad68178b4a1789eeb",
+      "approved_notes_sha256": "b6cc34e5ffd75f5f2e9137108dd9e12ccbc54a75ef57d25bec1bc14700186921"
+    },
+    {
+      "release_id": 445504641,
+      "tag": "v0.5.0",
+      "commit": "f2ed10d876cdcbfbc0e934a2c32ba0a6f3399640",
+      "created_at": "2026-11-14T18:24:49Z",
+      "published_at": "2026-11-14T18:31:45Z",
+      "original_notes_sha256": "cf856af0a028965dd483e839c48e9020a3474f0d02cee102170a8ba59fb2a875",
+      "previous_display_notes_sha256": "05cfe542a551728334466f75b490a50d674a15363d847759b137c55f9b83a7ba",
+      "approved_notes_sha256": "2f1059bba48ea7b9d93d1fa91b46fc0ba46870b61ea1220dd131b705654802bb"
+    },
+    {
+      "release_id": 446243963,
+      "tag": "v0.6.0",
+      "commit": "075f031c0a19a5cca684ca73a09bca5bc24effa4",
+      "created_at": "2026-11-15T17:45:34Z",
+      "published_at": "2026-11-15T17:45:45Z",
+      "original_notes_sha256": "7daf1bac879f8d8434abc1a589b2ff73bf08061ad89870ad5f384ee3f9c00221",
+      "previous_display_notes_sha256": "c4b1f53276d13476f44677b150955360002685c93e03d4876e26a2ba7ffeb774",
+      "approved_notes_sha256": "2527bc208ebc278a10bfb35e2db8c2fa7d91f1e120b28d94539019aa9385e084"
+    },
+    {
+      "release_id": 447484466,
+      "tag": "v0.7.0",
+      "commit": "7364d16e62af4735ec9a49b9aa3f7db4faf5fab9",
+      "created_at": "2026-11-16T19:18:05Z",
+      "published_at": "2026-11-16T19:18:38Z",
+      "original_notes_sha256": "b58e413fc767c270b1bb90a9c1a02df41b79e75eba6d4568f654389665bcfc89",
+      "previous_display_notes_sha256": "b58e413fc767c270b1bb90a9c1a02df41b79e75eba6d4568f654389665bcfc89",
+      "approved_notes_sha256": "bb7502fa8299676c38101d69a087599c20b7059e384b0ac7b679c6af9ff1579a"
+    },
+    {
+      "release_id": 457262254,
+      "tag": "v0.8.0",
+      "commit": "4f0a1749c56df5fe9c39a7197274ccc759ceed65",
+      "created_at": "2026-11-24T19:55:15Z",
+      "published_at": "2026-11-24T19:57:43Z",
+      "original_notes_sha256": "d16cc237e44095ef120eb0876d00c2444441a2153a566444baea66ffd8d09b50",
+      "previous_display_notes_sha256": "d16cc237e44095ef120eb0876d00c2444441a2153a566444baea66ffd8d09b50",
+      "approved_notes_sha256": "aead15c1766afd47cffba988a2c95ef7e7d3c3db54f254b0432feaf7a0ceca25"
+    },
+    {
+      "release_id": 458703716,
+      "tag": "v0.9.0",
+      "commit": "ebf42362d508767b6c3fcf1740172cf82194f257",
+      "created_at": "2026-11-25T22:05:52Z",
+      "published_at": "2026-11-25T22:11:32Z",
+      "original_notes_sha256": "8fb1fdc251066968b6f480281bfe94f654a0e29df8100f02c9f2e166147aa4d7",
+      "previous_display_notes_sha256": "8fb1fdc251066968b6f480281bfe94f654a0e29df8100f02c9f2e166147aa4d7",
+      "approved_notes_sha256": "dcf5df31d45726a5bc78187df7888643fdfdcf2c73f8730c1da16a0e29c0e7c0"
+    }
+  ]
+}

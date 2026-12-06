@@ -132,6 +132,14 @@ build metadata alone does not imply prerelease.
 
 Read the [shared release skill (v0.1.0)](https://github.com/enthouan/skills-mcp/blob/v0.1.0/release/SKILL.md) when preparing release notes or cutting a release.
 
+For an explicitly authorized historical formatting update, use
+[the historical note migration and verification procedure](../../../docs/releases/historical-notes.md).
+Preserve the original annotated tag, source, publication dates, uploaded assets
+and receipt. The reviewed display-note catalog binds only specific replacement
+bodies to those identities; the receipt's `notes_sha256` continues to identify
+the original tagged changelog. Use updated verification tooling before editing
+historical display prose, then read back the original identities and dates.
+
 For the first release, explicitly summarize shipped scope from history and
 completed issues; do not invent a previous tag. Later releases use the previous
 **verified published** release's annotated tag and target through the intended
