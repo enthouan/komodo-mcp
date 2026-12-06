@@ -21,7 +21,7 @@ on:
         type: string
         required: true
       source_sha256:
-        description: SHA-256 of the downloaded Corresponding Source
+        description: SHA-256 of the internal build input authenticated by the native and OCI attestations
         required: true
         type: string
       evidence_digest:

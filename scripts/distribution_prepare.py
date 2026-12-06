@@ -120,7 +120,7 @@ def prepare(root, output, revision):
         toolchain_notices = bundle_toolchain(source/"third-party-sources")
         notices = ("komodo-mcp third-party notices\n\n"
                    f"Project: https://github.com/{REPOSITORY}/tree/{revision}\nVersion: {version}\n"
-                   f"Corresponding Source: {base}.tar.gz from this distribution.\n"
+                   f"Build instructions and pinned source inputs: https://github.com/{REPOSITORY}/blob/{revision}/docs/distribution.md\n"
                    "The source includes all locked registry packages, including optional and target-specific packages.\n\n"
                    + crate_notices(source) + "\n" + toolchain_notices.strip() + "\n")
         for local in (str(root), str(tmp), str(Path.home())):

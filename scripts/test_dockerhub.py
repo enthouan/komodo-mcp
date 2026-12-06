@@ -122,22 +122,15 @@ class DockerHubPolicy(unittest.TestCase):
             self.run_publication(True)
         self.m.login.assert_not_called()
 
-    def test_release_source_is_downloaded_by_canonical_url_and_bound_to_receipt(self):
-        self.m.release_id = 7
-        name = "komodo-mcp-v1.0.0-source.tar.gz"
-        url = dockerhub.download_url(self.m.version, name)
-        asset = {"id": 4, "name": name, "size": 123, "digest": "sha256:" + self.m.source_sha256,
-                 "browser_download_url": url, "state": "uploaded"}
+    def test_preflight_requires_zero_uploads_and_matching_public_snapshots(self):
+        self.m.release = {"id": 7, "tag_name": "v1.0.0"}
         self.m.github = Mock()
-        self.m.github.assets.return_value = [asset]
-        with patch.object(dockerhub, "verify_public_source") as read:
+        self.m.github.assets.return_value = []
+        with patch.object(dockerhub, "verify_tag_sources") as read:
             self.m.read_public_source()
-            read.assert_called_once_with({"url": url, "bytes": 123, "sha256": self.m.source_sha256})
-            asset["digest"] = OTHER
-            with self.assertRaisesRegex(ValueError, "differs from verified release receipt"):
-                self.m.read_public_source()
-            self.m.github.assets.return_value.append({"name": "extra"})
-            with self.assertRaisesRegex(ValueError, "exactly one"):
+            read.assert_called_once_with(self.m.release, self.m.revision)
+            self.m.github.assets.return_value = [{"name": "unexpected"}]
+            with self.assertRaisesRegex(ValueError, "zero uploaded"):
                 self.m.read_public_source()
             self.assertEqual(read.call_count, 1)
 
@@ -201,7 +194,7 @@ class DockerHubPolicy(unittest.TestCase):
             m.github.releases.return_value = [release(v, 1, pre), release("1.1.0", 2, False)]
             m.github.latest.return_value = 2
             m.github.releases.return_value[0]["body"] = dockerhub.packaged_notes(
-                m.git.metadata.return_value, m.revision, m.identifier)["notes"]
+                m.git.metadata.return_value, m.revision, m.identifier, dockerhub_mirror=True)["notes"]
             m.github.latest.return_value = 2
             self.assertFalse(m.release_state()[0])
 
@@ -276,7 +269,8 @@ class PublisherDispatch(unittest.TestCase):
             source = "komodo-mcp-v1.0.0-source.tar.gz"
             verified = {"tag": "v1.0.0", "commit": REVISION, "tag_object": "a" * 40,
                         "published_image": {"index_digest": DIGEST},
-                        "assets": {source: {"sha256": "b" * 64}}, "evidence_manifest_digest": OTHER,
+                        "assets": {}, "evidence_manifest_digest": OTHER, "dockerhub_mirror": True,
+                        "package_identity": {"container": {"source_sha256": "b" * 64}},
                         "verified_provenance": {"native": {"subjects": {source: "b" * 64}},
                                                 "oci": {"subjects": {registry.SOURCE: DIGEST[7:]}}}}
             args = ["dockerhub", "--version", "1.0.0", "--commit", REVISION, "--receipt", str(receipt)]
@@ -294,10 +288,15 @@ class PublisherDispatch(unittest.TestCase):
                         "-f", "evidence_digest=" + OTHER, "-f", "publish=" + publish)
                     github.return_value.call.reset_mock()
                 verified["assets"]["unrelated"] = {}
-                with self.assertRaisesRegex(release.ReleaseError, "sole source"):
+                with self.assertRaisesRegex(release.ReleaseError, "verified native and OCI evidence"):
                     release.main(args)
                 github.return_value.call.assert_not_called()
                 del verified["assets"]["unrelated"]
+                verified["dockerhub_mirror"] = False
+                with self.assertRaisesRegex(release.ReleaseError, "selected mirror"):
+                    release.main(args)
+                github.return_value.call.assert_not_called()
+                verified["dockerhub_mirror"] = True
                 verified["published_image"]["index_digest"] = OTHER
                 with self.assertRaisesRegex(release.ReleaseError, "verified OCI provenance"):
                     release.main(args + ["--authorized"])

@@ -30,6 +30,12 @@ def stem(version, target):
     return f"komodo-mcp-v{version}-{target}"
 
 
+def source_url(version):
+    if version.startswith("0."):
+        return f"https://github.com/{REPOSITORY}/releases/download/v{version}/{stem(version, 'source')}.tar.gz"
+    return f"https://github.com/{REPOSITORY}/tree/v{version}"
+
+
 def unique_object(pairs):
     result = {}
     for key, value in pairs:

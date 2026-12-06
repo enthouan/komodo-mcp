@@ -46,7 +46,7 @@ def build_fixture(root, *, ca=TEST_CA, missing=None, modes=None, attached=False,
         "org.opencontainers.image.revision": REVISION,
         "org.opencontainers.image.version": VERSION,
         "org.opencontainers.image.licenses": "GPL-3.0-or-later",
-        "org.opencontainers.image.source": "https://github.com/" + oci.REPOSITORY,
+        "org.opencontainers.image.source": oci.image_source_label(VERSION),
         "org.opencontainers.image.description": oci.source_url(VERSION),
     }
     for platform, target in oci.TARGETS.items():
@@ -174,6 +174,15 @@ class CandidateChecks(unittest.TestCase):
         return oci.load_candidate(
             self.root, version=VERSION, revision=REVISION, distribution=self.distribution
         )
+
+    def test_image_source_links_follow_the_published_version_contract(self):
+        repo = "https://github.com/enthouan/komodo-mcp"
+        self.assertEqual(oci.image_source_label("0.9.0"), repo)
+        self.assertEqual(oci.source_url("0.9.0"), repo + "/releases/download/v0.9.0/komodo-mcp-v0.9.0-source.tar.gz")
+        tag = repo + "/tree/v1.0.0-rc.1"
+        self.assertEqual(oci.source_url("1.0.0-rc.1"), tag)
+        self.assertEqual(oci.image_source_label("1.0.0-rc.1"), tag)
+        self.assertIn(tag + "/docs/distribution.md", oci.listing("1.0.0-rc.1"))
 
     def test_verified_archive_matches_both_native_release_files(self):
         self.assertEqual(self.load(), self.receipt)

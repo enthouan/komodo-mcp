@@ -117,15 +117,17 @@ def read_files(reader, index_digest, index_size, directory, expected_manifest=No
 
 def verify_files(reader, version, revision, index_digest, platforms, source_sha256, directory, *, identity=None):
     require(VERSION.fullmatch(version) and re.fullmatch("[0-9a-f]{40}", revision)
-            and re.fullmatch("[0-9a-f]{64}", source_sha256), "invalid release version, revision or source hash")
+            and (source_sha256 is None or re.fullmatch("[0-9a-f]{64}", source_sha256)),
+            "invalid release version, revision or source hash")
     index = reader.manifest(index_digest)
     require(check_index(index, index_digest) == platforms, "published platform digests differ")
     expected = receipt_manifest(identity) if identity is not None else None
     manifest_digest = read_files(reader, index_digest, len(index), directory, expected)
     archive = f"komodo-mcp-v{version}-source.tar.gz"
     runs = {scope: identity[scope + "_run"] if identity is not None else None for scope in stable_evidence.WORKFLOWS}
-    native = stable_evidence.verify("native", directory, version, revision, {archive: source_sha256}, run=runs["native"])
-    source = {"name": archive, "digest": {"sha256": source_sha256}, "uri": native["invocation"]}
+    native = stable_evidence.verify("native", directory, version, revision,
+                                    {archive: source_sha256} if source_sha256 else None, run=runs["native"])
+    source = {"name": archive, "digest": {"sha256": native["subjects"][archive]}, "uri": native["invocation"]}
     container = {"index_digest": index_digest, "platforms": {
         p: {"manifest_digest": d} for p, d in platforms.items()}}
     oci = stable_evidence.verify("oci", directory, version, revision, stable_evidence.subjects("oci", container),
@@ -133,8 +135,8 @@ def verify_files(reader, version, revision, index_digest, platforms, source_sha2
     return {"manifest_digest": manifest_digest, "native": native, "oci": oci}
 
 
-def verify_mirror(reader, version, revision, index_digest, platforms, source_sha256, *, directory=None):
-    """Discover and authenticate both workflows using only public source and registry bytes."""
+def verify_mirror(reader, version, revision, index_digest, platforms, source_sha256=None, *, directory=None):
+    """Authenticate both workflows and the source material connecting them using public registry evidence."""
     if directory is not None:
         require(not directory.exists(), "choose a new evidence output directory")
         directory.parent.mkdir(parents=True, exist_ok=True)
@@ -162,7 +164,7 @@ def main():
     parser.add_argument("--registry", choices=(SOURCE, DESTINATION), default=SOURCE)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--version", required=True)
-    parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("--source", type=Path, help="also compare a local copy of the internal CI source bundle")
     parser.add_argument("--index-digest", required=True, help="The tested digest recorded for this release")
     parser.add_argument("--output", type=Path, help="Retain all four verified files in a new directory")
     args = parser.parse_args()
@@ -170,8 +172,9 @@ def main():
     tag = public_ref(args.version).rsplit(":", 1)[1]
     index = reader.manifest(tag if args.registry == SOURCE else tag[1:])
     platforms = check_index(index, args.index_digest)
+    source_digest = sha256(args.source) if args.source else None
     print(json.dumps(verify_mirror(reader, args.version, args.revision, args.index_digest,
-                                   platforms, sha256(args.source), directory=args.output), indent=2))
+                                   platforms, source_digest, directory=args.output), indent=2))
 
 
 if __name__ == "__main__":

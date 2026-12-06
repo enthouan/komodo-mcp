@@ -6,13 +6,14 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
 
-from distribution import REPOSITORY as REPO, TARGETS, LINUX_TARGETS, load_manifest, sha256, stem
+from distribution import REPOSITORY as REPO, TARGETS, LINUX_TARGETS, load_manifest, sha256, source_url, stem
 import public_evidence
 import stable_evidence
 
@@ -40,7 +41,7 @@ def candidate_names(version, schema_version):
 
 def asset_names(version):
     if stable_evidence.required(version):
-        return {stem(version, "source") + ".tar.gz": "source"}
+        return {}
     return candidate_names(version, 1)
 
 
@@ -221,7 +222,7 @@ class Packages:
                         and re.fullmatch("[a-f0-9]{64}", entry["executable_sha256"]),
                         "native target or tested executable digest missing from release evidence")
         require(receipt["image"] == f"ghcr.io/{REPO}:v{version.replace('+', '_')}"
-                and matches_download_url(receipt["source_url"], download_url(version, stem(version, "source")+".tar.gz")),
+                and matches_download_url(receipt["source_url"], source_url(version)),
                 "candidate image or public source URL conflicts with the release version")
 
         if schema == 2:
@@ -289,6 +290,36 @@ def read_public_asset(asset, output=None):
         raise CommandError(f"cannot read {asset['url']} anonymously") from error
     require(size == asset["bytes"] and hasher.hexdigest() == asset["sha256"],
             f"anonymous public asset differs from receipt: {asset['url']}")
+
+
+def verify_tag_sources(release, revision):
+    """Read GitHub's automatic downloads. Compression bytes may change; the embedded Git commit must match."""
+    tag = release["tag_name"]
+    require(re.fullmatch(r"[a-f0-9]{40}", revision), "expected full source commit")
+    links = {}
+    for kind in ("zipball", "tarball"):
+        url = release.get(kind + "_url")
+        base = f"https://api.github.com/repos/{REPO}/{kind}/"
+        require(isinstance(url, str) and url.startswith(base) and urllib.parse.unquote(url[len(base):]) == tag,
+                f"missing or unexpected {kind} URL for {tag}")
+        request = urllib.request.Request(url, headers={"User-Agent": "komodo-mcp-release"})
+        try:
+            with tempfile.TemporaryFile() as stream:
+                with urllib.request.urlopen(request, timeout=120) as response:
+                    shutil.copyfileobj(response, stream)
+                stream.seek(0)
+                if kind == "zipball":
+                    with zipfile.ZipFile(stream) as archive:
+                        require(archive.comment == revision.encode() and archive.testzip() is None,
+                                "GitHub ZIP differs from the tagged commit")
+                else:
+                    with tarfile.open(fileobj=stream, mode="r:gz") as archive:
+                        require(archive.pax_headers.get("comment") == revision and archive.getmembers(),
+                                "GitHub tarball differs from the tagged commit")
+        except (OSError, EOFError, tarfile.TarError, zipfile.BadZipFile) as error:
+            raise CommandError(f"cannot read GitHub {kind} for {tag} anonymously") from error
+        links[kind] = url
+    return links
 
 
 def verify_public_source(asset):

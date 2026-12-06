@@ -186,7 +186,6 @@ def build(source, output, target, *, revision=None, source_archive=None):
             f"# komodo-mcp {version}\n\nTarget: {target}\nRevision: {info['revision']}\n\n"
             "This executable is an internal build input for the Komodo MCP image. Launch the image through "
             "Docker stdio for a local MCP client or Compose for an authenticated HTTP endpoint.\n\n"
-            f"Corresponding Source: komodo-mcp-v{version}-source.tar.gz\n"
             f"Build instructions: https://github.com/{REPOSITORY}/blob/{info['revision']}/docs/distribution.md\n")
         tar = output / (bundle.name+".tar.gz")
         archive(bundle,tar)

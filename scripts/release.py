@@ -22,7 +22,7 @@ import public_evidence
 import stable_evidence
 
 from release_artifacts import (REPO, CommandError, Packages, ReleaseError, api_file,
-                               download_url, hash_stream, require, verify_public_source)
+                               hash_stream, require, verify_public_source, verify_tag_sources)
 SCHEMA = "komodo-release-validation/v1"
 BUILD_COMMAND = ["cargo", "build", "--locked", "--release", "--bin", "komodo-mcp", "--message-format=json"]
 CHECKS = [
@@ -365,23 +365,35 @@ def read_back(read, sleep, write_error=None):
                        f"inspect before rerun: {errors}")
 
 
-def packaged_notes(expected, commit, index_digest):
-    """Add links whose final identities are available only after the integrated build."""
+def packaged_notes(expected, commit, index_digest, *, dockerhub_mirror=False):
+    """Append installation and verification details from the selected release."""
     require(re.fullmatch(r"sha256:[0-9a-f]{64}", index_digest) and re.fullmatch(r"[0-9a-f]{40}", commit),
             "invalid source or image identity for release notes")
-    version = expected["version"]
-    archive = f"komodo-mcp-v{version}-source.tar.gz"
+    tag = expected["tag"]
+    repo = f"https://github.com/{REPO}"
+    registry_tag = tag.replace("+", "_")
+    image = f"ghcr.io/{REPO}:{registry_tag}"
+    guide = "https://komodo-mcp.com/getting-started/"
+    mirror = ""
+    if dockerhub_mirror:
+        mirror = (f"\nOptional mirror: `docker.io/{REPO}:{registry_tag[1:]}`. "
+                  "Check the version tag against the digest below after mirror publication. "
+                  f"[Docker Hub](https://hub.docker.com/r/{REPO})\n")
     notes = normalized_notes(expected["notes"]).rstrip() + (
-        "\n\n### Downloads and verification\n\n"
-        f"- [Corresponding Source]({download_url(version, archive)})\n"
-        f"- Docker image for stdio and Compose: `ghcr.io/{REPO}@{index_digest}`\n"
-        f"- [Verify the source and image](https://github.com/{REPO}/blob/{commit}/docs/stable-verification.md)\n"
+        f"\n\n### Installation\n\n```sh\ndocker pull {image}\n```\n\n"
+        f"Supports `linux/amd64` and `linux/arm64`. [Installation guide]({guide}) · "
+        f"[Connect your MCP client]({guide}clients/)\n"
+        f"{mirror}\nBuild from the [tagged source]({repo}/tree/{tag}). "
+        f"[Build instructions]({repo}/blob/{commit}/docs/distribution.md)\n"
+        f"\n### Verification\n\nImage digest: `{index_digest}`\n\n"
+        f"Source tag: [{tag}]({repo}/tree/{tag}) · Source commit: [{commit}]({repo}/commit/{commit})\n\n"
+        f"[Verify the image and provenance]({repo}/blob/{commit}/docs/stable-verification.md)\n"
     )
     return {**expected, "notes": notes, "notes_sha256": digest(notes.encode())}
 
 
 def reconcile_packages(git, github, expected, commit, packages, previous=None,
-                       publish=False, save=lambda state: None, sleep=time.sleep):
+                       publish=False, save=lambda state: None, sleep=time.sleep, dockerhub_mirror=False):
     """Resume only from proven state. Preserve immutable asset IDs across recovery."""
     tag, version = expected["tag"], expected["version"]
     require(packaged_version(version), "historical releases cannot acquire package assets")
@@ -390,13 +402,18 @@ def reconcile_packages(git, github, expected, commit, packages, previous=None,
     changelog_hash = expected["notes_sha256"]
     source_layout = stable_evidence.required(version)
     if source_layout:
-        expected = packaged_notes(expected, commit, packages.identity["container"]["index_digest"])
-    schema = "komodo-release-publication/v4" if source_layout else "komodo-release-publication/v2"
+        require(not dockerhub_mirror or state.get("dockerhub_mirror", True),
+                "mirror selection conflicts with the original publication receipt")
+        dockerhub_mirror = state.get("dockerhub_mirror", dockerhub_mirror)
+        require(type(dockerhub_mirror) is bool, "invalid mirror selection in receipt")
+        expected = packaged_notes(expected, commit, packages.identity["container"]["index_digest"],
+                                  dockerhub_mirror=dockerhub_mirror)
+    schema = "komodo-release-publication/v5" if source_layout else "komodo-release-publication/v2"
     identity = {"schema": schema, "repository": REPO,
                 "tag": tag, "commit": commit, "notes_sha256": expected["notes_sha256"],
                 "package_identity": packages.identity}
     if source_layout:
-        identity["changelog_notes_sha256"] = changelog_hash
+        identity.update(changelog_notes_sha256=changelog_hash, dockerhub_mirror=dockerhub_mirror)
     require(not state or all(state.get(k) == value for k, value in identity.items()),
             "saved release evidence conflicts with this candidate; recover the original run and commit")
     state.update(identity)
@@ -459,10 +476,17 @@ def reconcile_packages(git, github, expected, commit, packages, previous=None,
         _, newer = stable_policy(releases, expected)
         if newer and not expected["prerelease"]:
             require(github.latest() in newer, "Latest conflict before recovering an older stable release")
+
+    def check_source(release):
+        if source_layout:
+            state["source_archives"] = verify_tag_sources(release, commit)
+        else:
+            require(source_name in state["assets"], "registry version exists without its published Corresponding Source")
+            verify_public_source(state["assets"][source_name])
+
     if image is not None:
-        require(item and not item["draft"] and source_name in state["assets"],
-                "registry version exists without its published Corresponding Source")
-        verify_public_source(state["assets"][source_name])
+        require(item and not item["draft"], "registry version exists without its published source release")
+        check_source(item)
     if not publish:
         require(remote and item and not item["draft"] and expected_names == state["assets"].keys()
                 and image is not None, "packaged publication is incomplete; verify does not publish")
@@ -499,7 +523,7 @@ def reconcile_packages(git, github, expected, commit, packages, previous=None,
         _, _, item, _ = observe()
         require(item and not item["draft"] and expected_names == state["assets"].keys(),
                 "public Release or its complete asset set is missing")
-        verify_public_source(state["assets"][source_name])
+        check_source(item)
 
     published_source()
     if publish and image is None:
@@ -602,7 +626,11 @@ def main(argv=None):
     parser.add_argument("--receipt", type=Path, help="archived packaged publication JSON for independent verification")
     parser.add_argument("--notes-file", type=Path, help="export reviewed changelog section")
     parser.add_argument("--authorized", action="store_true", help="assert existing user authorization for publication")
+    parser.add_argument("--dockerhub-mirror", action="store_true",
+                        help="include the planned Docker Hub mirror in a new v1+ release")
     args = parser.parse_args(argv)
+    require(not args.dockerhub_mirror or (args.mode == "publish" and version_info(args.version)[0][0] >= 1),
+            "--dockerhub-mirror applies only to v1+ publication")
     git = Git(Path.cwd())
     if args.mode == "candidate":
         require(args.commit and re.fullmatch(r"[0-9a-f]{40}", args.commit) and args.native_run and args.oci_run,
@@ -659,14 +687,16 @@ def main(argv=None):
                 args.oci_run = saved["oci_run"]["run_id"]
             if previous and previous.get("published_image") and previous.get("verified_at"):
                 packages = Packages.from_receipt(saved, args.commit, args.version)
-                result = reconcile_packages(git, github, expected, args.commit, packages, previous)
+                result = reconcile_packages(git, github, expected, args.commit, packages, previous,
+                                            dockerhub_mirror=args.dockerhub_mirror)
             else:
                 require(args.native_run and args.oci_run, "supply both --native-run and --oci-run")
                 with tempfile.TemporaryDirectory(prefix="komodo-candidates-") as scratch:
                     packages = Packages.download(github, Path(scratch), args.commit, args.version,
                                                  args.native_run, args.oci_run)
                     result = reconcile_packages(git, github, expected, args.commit, packages, previous, publish=True,
-                                                save=lambda state: write_json(args.output, state))
+                                                save=lambda state: write_json(args.output, state),
+                                                dockerhub_mirror=args.dockerhub_mirror)
         else:
             require(args.receipt, "packaged verification requires the original --receipt")
             previous = json.loads(args.receipt.read_text())
@@ -682,14 +712,15 @@ def main(argv=None):
         require(result["verified_provenance"]["oci"]["subjects"].get("ghcr.io/" + REPO) == index.removeprefix("sha256:"),
                 "verified OCI provenance differs from the anonymous GHCR index")
         source = f"komodo-mcp-v{args.version}-source.tar.gz"
-        require(result["assets"].keys() == {source} and result.get("evidence_manifest_digest")
-                and result["verified_provenance"]["native"]["subjects"].get(source) == result["assets"][source]["sha256"],
-                "Docker Hub requires the verified sole source archive and durable release evidence")
+        source_sha = result["package_identity"]["container"]["source_sha256"]
+        require(result["dockerhub_mirror"] and not result["assets"] and result.get("evidence_manifest_digest")
+                and result["verified_provenance"]["native"]["subjects"].get(source) == source_sha,
+                "Docker Hub requires a selected mirror and verified native and OCI evidence")
         # Only the protected environment receives the Hub credential. A separate dispatch can recover Docker Hub publication.
         dispatch = github.call("workflow", "run", "dockerhub.yml", "--repo", REPO, "--ref", "main",
                                "-f", "tag=" + result["tag"], "-f", "revision=" + result["commit"],
                                "-f", "digest=" + index, "-f", "tag_object=" + result["tag_object"],
-                               "-f", "source_sha256=" + result["assets"][source]["sha256"],
+                               "-f", "source_sha256=" + source_sha,
                                "-f", "evidence_digest=" + result["evidence_manifest_digest"],
                                "-f", "publish=" + str(args.authorized).lower())
         print(dispatch.strip() or "Docker Hub workflow dispatched. Inspect its preview and deployment in GitHub Actions.")
