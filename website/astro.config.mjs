@@ -99,7 +99,6 @@ export default defineConfig({
             { slug: "getting-started/compatibility", label: "Compatibility" },
             { slug: "docs/stable-support", label: "Stable support policy" },
             { slug: "docs/upgrade-v1", label: "Change or restore an image pin" },
-            { slug: "docs/migrate-native", label: "Move a native client to Docker" },
           ],
         },
         {

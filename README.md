@@ -10,7 +10,6 @@ Komodo MCP is a self-hosted Model Context Protocol server that connects your MCP
 - [First read and Stack diagnosis](docs/operator-quickstart.md) for an example using your own Stack IDs.
 - [Stable support policy](docs/stable-support.md) for tested Core versions, platforms, clients and transports.
 - [Change or restore an image pin](docs/upgrade-v1.md) for stdio and Compose.
-- [Move a v0.8.0 or v0.9.0 native client to Docker stdio](docs/migrate-native.md) and restore the saved executable if needed.
 - [Troubleshooting](https://komodo-mcp.com/guides/troubleshooting/) for connection, authentication and permission errors.
 - [Security and data flow](https://komodo-mcp.com/guides/security/), [support](https://komodo-mcp.com/reference/reporting-issues/) and [private vulnerability reports](SECURITY.md).
 
