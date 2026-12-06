@@ -103,7 +103,7 @@ Client marks are generated at build time from the pinned Font Awesome Free packa
 `client-icons.css`, which carries the Font Awesome Free license attribution. No Font Awesome script,
 font, or CDN request is made.
 
-The workspace patches Starlight 0.43.1's search button so its accessible name is built from the visible
+The workspace patches Starlight 0.43.2's search button so its accessible name is built from the visible
 label and shortcut (`patches/`). The browser suite checks the resulting name; drop the patch only when
 an upgraded Starlight provides the same behavior.
 
