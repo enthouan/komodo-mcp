@@ -1,0 +1,169 @@
+---
+import { Icon } from "@astrojs/starlight/components";
+import { CATALOG_CATEGORIES, CATALOG_ENTRIES } from "../data/catalog-search.js";
+
+const groups = [
+  { id: "stack", samples: ["list_stacks", "get_stack", "stack_diagnose", "get_stack_logs"] },
+  { id: "deployment", samples: ["list_deployments", "get_deployment", "get_deployment_logs", "preview_deployment_scale"] },
+  { id: "server", samples: ["list_servers", "get_server", "preview_server_create", "preview_server_update"] },
+  { id: "build", samples: ["list_builds", "get_build", "list_builders", "get_builder"] },
+  { id: "resource_sync", samples: ["list_resource_syncs", "get_resource_sync", "get_resource_sync_pending", "review_resource_sync_pending"] },
+].map(({ id, samples }) => {
+  const category = CATALOG_CATEGORIES.find((category) => category.id === id);
+  if (!category) throw new Error(`Unknown preview category: ${id}`);
+  const names = CATALOG_ENTRIES.filter((entry) => entry.category === id).map((entry) => entry.name);
+  for (const sample of samples) {
+    if (!names.includes(sample)) throw new Error(`Unknown tool ${sample} in preview category ${id}`);
+  }
+  return { ...category, samples, count: names.length };
+});
+---
+
+<figure
+  class="catalog-preview not-content"
+  data-catalog-preview
+  data-tool-count={CATALOG_ENTRIES.length}
+  data-preview-category-count={groups.length}
+>
+  <div class="catalog-preview__bar" aria-hidden="true">
+    <span></span><span></span><span></span>
+    <strong>MCP request</strong>
+  </div>
+  <div class="catalog-preview__body">
+    <p>MCP method: <code>tools/list</code></p>
+    <p class="catalog-preview__success">
+      <Icon name="puzzle" size="1.1rem" />
+      <span>{CATALOG_ENTRIES.length} tools loaded from the project catalog</span>
+    </p>
+    <dl>
+      {groups.map(({ label, id, samples, count }) => (
+        <div data-catalog-preview-row data-category={id}>
+          <dt><a href={`/reference/tools/?category=${id}#built-in-tools`}>{label}</a></dt>
+          <dd>
+            <strong>{count}</strong>{" "}
+            {samples.join(", ")}{count > samples.length && ", …"}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  </div>
+  <figcaption>
+    Showing {groups.length} of {CATALOG_CATEGORIES.length} categories. Your local grants and tool selection
+    determine which tools your client discovers.
+  </figcaption>
+</figure>
+
+<style>
+  .catalog-preview {
+    margin-block: 1.5rem;
+    overflow: hidden;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.5rem;
+    color: var(--sl-color-white);
+    background: var(--sl-color-black);
+  }
+
+  .catalog-preview__bar,
+  figcaption {
+    color: var(--sl-color-gray-2);
+    background: var(--sl-color-gray-7, var(--sl-color-gray-6));
+  }
+
+  .catalog-preview__bar {
+    display: flex;
+    min-height: 42px;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.65rem 0.8rem;
+    border-bottom: 1px solid var(--sl-color-gray-5);
+  }
+
+  .catalog-preview__bar > span {
+    width: 0.55rem;
+    height: 0.55rem;
+    border: 1px solid var(--sl-color-gray-3);
+    border-radius: 50%;
+  }
+
+  .catalog-preview__bar strong {
+    margin-inline-start: 0.35rem;
+    font-family: var(--sl-font-mono);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .catalog-preview__body {
+    padding: clamp(0.9rem, 2vw, 1.25rem);
+    font-family: var(--sl-font-mono);
+    font-size: clamp(0.75rem, 1.8vw, 0.88rem);
+  }
+
+  .catalog-preview__body > p {
+    margin: 0 0 0.65rem;
+  }
+
+  .catalog-preview__body code {
+    padding: 0.08rem 0.3rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.25rem;
+    color: var(--sl-color-accent-high);
+    background: var(--sl-color-accent-low);
+    font: inherit;
+  }
+
+  .catalog-preview__success {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    color: var(--sl-color-text-accent);
+  }
+
+  dl {
+    margin: 1rem 0 0;
+  }
+
+  dl > div {
+    display: grid;
+    grid-template-columns: minmax(8rem, 0.45fr) minmax(0, 1fr);
+    gap: 1rem;
+    padding-block: 0.65rem;
+    border-top: 1px solid var(--sl-color-gray-5);
+  }
+
+  dt a {
+    color: var(--sl-color-text-accent);
+    font-weight: 700;
+    text-underline-offset: 0.2em;
+  }
+
+  dd {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+    color: var(--sl-color-gray-2);
+  }
+
+  dd strong {
+    display: inline-grid;
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+    place-items: center;
+    margin-inline-end: 0.4rem;
+    border: 1px solid var(--sl-color-gray-4);
+    border-radius: 0.25rem;
+    color: var(--sl-color-white);
+  }
+
+  figcaption {
+    padding: 0.75rem 1rem;
+    border-top: 1px solid var(--sl-color-gray-5);
+    font-size: 0.78rem;
+  }
+
+  @media (max-width: 42rem) {
+    dl > div {
+      grid-template-columns: 1fr;
+      gap: 0.25rem;
+    }
+  }
+</style>

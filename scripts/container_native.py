@@ -100,7 +100,7 @@ def select(github, expected, *, run_id=None, attempt=None):
 
 def acquire(args):
     from release import GitHub
-    from release_artifacts import acquire_run_artifact, asset_names
+    from release_artifacts import acquire_run_artifact, candidate_names
 
     github = GitHub()
     revision = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
@@ -125,7 +125,7 @@ def acquire(args):
         args.output_dir,
         run,
         "komodo-mcp-distribution-" + revision,
-        set(asset_names(version)) | {"distribution-manifest.json"},
+        set(candidate_names(version, 2)) | {"distribution-manifest.json"},
     )
     args.identity.write_text(json.dumps({key: identity[key] for key in FIELDS}, indent=2) + "\n")
     print(

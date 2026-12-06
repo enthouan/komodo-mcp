@@ -1,6 +1,5 @@
 """Verify release policy independently of the signer and of the original Actions artifact."""
 import copy
-import hashlib
 import io
 import json
 from pathlib import Path
@@ -12,10 +11,14 @@ from unittest.mock import patch
 
 import stable_evidence as evidence
 from distribution import DistributionError
-from release_artifacts import Packages, ReleaseError
-import test_release_packages as package_fixtures
 
-REVISION = package_fixtures.REVISION
+REVISION = "a" * 40
+
+
+def verified_output(value, invocation=None):
+    certificate = {"issuer": "https://token.actions.githubusercontent.com",
+                   "runInvocationURI": invocation or value["predicate"]["runDetails"]["metadata"]["invocationId"]}
+    return json.dumps([{"verificationResult": {"statement": value, "signature": {"certificate": certificate}}}])
 
 
 class EvidenceTests(unittest.TestCase):
@@ -35,7 +38,7 @@ class EvidenceTests(unittest.TestCase):
 
     def verify(self, statement, *, failure=None):
         with patch("stable_evidence.subprocess.check_output", side_effect=failure,
-                   return_value=json.dumps([{"verificationResult": {"statement": statement}}])) as gh:
+                   return_value=verified_output(statement)) as gh:
             result = evidence.verify("oci", self.directory, "1.0.0", REVISION, self.digests,
                                      run={"run_id": 10, "run_attempt": 2})
             command = gh.call_args.args[0]
@@ -92,7 +95,7 @@ checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
                 digests = {s["name"]: s["digest"]["sha256"] for s in value["subject"]}
                 self.assertEqual(digests.pop(name), evidence.sha256(output / name))
                 with patch("stable_evidence.subprocess.check_output",
-                           return_value=json.dumps([{"verificationResult": {"statement": value}}])):
+                           return_value=verified_output(value)):
                     evidence.verify(scope, output, "1.0.0", REVISION, digests)
 
     def test_signed_build_policy_and_all_subject_digests(self):
@@ -123,33 +126,16 @@ checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         with self.assertRaisesRegex(DistributionError, "SBOM subjects"):
             self.verify(updated)
 
+    def test_rejects_signed_statement_claiming_another_run(self):
+        with patch("stable_evidence.subprocess.check_output", return_value=verified_output(self.value, "other run")):
+            with self.assertRaisesRegex(DistributionError, "signing certificate"):
+                evidence.verify("oci", self.directory, "1.0.0", REVISION, self.digests)
 
-class StableReleaseTests(unittest.TestCase):
-    def test_release_and_readback_require_exact_new_public_assets(self):
-        # Reuse the tag/draft/registry fixture used for 0.x publication.
-        fixture = package_fixtures.PackageTests()
-        fixture.setup_release("1.0.0")
-        identity = fixture.identity
-        with self.assertRaisesRegex(ReleaseError, "missing stable"):
-            Packages.check_identity(identity, REVISION, "1.0.0")
-        identity["stable_evidence"] = {}
-        for scope in evidence.WORKFLOWS:
-            files = [{"name": name, "bytes": len(name), "sha256": hashlib.sha256(name.encode()).hexdigest()}
-                     for name in evidence.names(scope)]
-            identity["stable_evidence"][scope] = {"run": identity[scope+"_run"] | {"artifact_id": 99}, "files": files}
-            fixture.hub.files.update({f["name"]: f for f in files})
-        Packages.check_identity(identity, REVISION, "1.0.0")
-        def read_downloads(assets, version, revision):
-            self.assertEqual(set(assets), set(fixture.hub.files))
-            fixture.source_read = True
-            return {"oci": "verified", "native": "verified"}
-        with patch.object(fixture.packages, "verify_stable_downloads", side_effect=read_downloads) as verify:
-            result = fixture.run_helper()
-            self.assertEqual(result["schema"], "komodo-release-publication/v3")
-            self.assertEqual(len(result["assets"]), 12)
-            self.assertEqual(result["verified_provenance"]["oci"], "verified")
-            self.assertEqual(verify.call_count, 1)
-            writes = fixture.writes.copy()
-            fixture.run_helper(False, result)
-            self.assertEqual(verify.call_count, 2)
-            self.assertEqual(fixture.writes, writes)
+    def test_source_image_contract_attests_only_the_corresponding_source_archive(self):
+        record = {"schema_version": 2, "version": "1.0.0", "run_id": 1, "run_attempt": 3, "files": [
+            {"kind": "source", "name": "komodo-mcp-v1.0.0-source.tar.gz", "sha256": "a"*64},
+            {"kind": "native", "name": "internal-amd64.tar.gz", "sha256": "b"*64}]}
+        self.assertEqual(evidence.subjects("native", record), {"komodo-mcp-v1.0.0-source.tar.gz": "a"*64})
+        self.assertEqual(evidence.source_material(record), {
+            "name": "komodo-mcp-v1.0.0-source.tar.gz", "digest": {"sha256": "a"*64},
+            "uri": evidence.REPO_URL+"/actions/runs/1/attempts/3"})

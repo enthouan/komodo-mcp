@@ -1,32 +1,79 @@
 ---
 title: Set up your MCP client
-description: Configure Codex, Claude Code, Claude Desktop, VS Code, or OpenCode to launch komodo-mcp over native stdio, then verify the connection by listing your stacks.
+description: Configure Codex, Claude Code, Claude Desktop, VS Code, or OpenCode to launch Komodo MCP over stdio or connect to a running Compose service over authenticated HTTP.
 ---
 
-import { Aside } from '@astrojs/starlight/components';
+import { Code } from '@astrojs/starlight/components';
+import { PORTABLE_HTTP_CONFIG } from '../../../data/clients.js';
 import ClientSetup from '../../../components/ClientSetup.astro';
 
-Each recipe launches the executable over stdio and supplies the Core connection through the server’s environment. Replace the executable placeholder with the absolute path printed by the [native archive installation](/docs/self-hosted-beta/#native-stdio). For a source build, use the absolute path to `target/release/komodo-mcp`.
+Choose [Docker stdio](#docker-stdio) for a client that can launch Docker. For a running Compose service, use [Streamable HTTP](#streamable-http). The [compatibility table](/getting-started/compatibility/) records the available connection and read evidence.
 
-<Aside type="note" title="What “reviewed” means">
-  Each recipe's syntax was compared with the client's own documentation on the date shown. That is configuration review, not evidence of a successful connection, tool discovery, or Core read in that client. Recorded connection evidence is listed under [Compatibility](/getting-started/compatibility/).
-</Aside>
+<span id="client-recipes" aria-hidden="true"></span>
+<span id="native-stdio" class="legacy-anchor" aria-hidden="true"></span>
 
-The recipes set all four optional grants to `"false"`, so the server stays read-only even if the launching environment enables a grant. Change a grant only deliberately, and restart the server afterward. See [Configuration](/reference/configuration/#local-capabilities-and-core-permissions).
+## Docker stdio
 
-## Client recipes
+[Prepare the image and private environment file](/getting-started/#prepare-the-image-and-credentials) before adding a client. Replace `/absolute/path/to/komodo.env` in your recipe with the actual path on the Docker host. For a desktop app that cannot find `docker`, use the path printed by `command -v docker` instead.
 
-Choose your client. Each tab links directly, for example [`#claude-desktop`](#claude-desktop).
+Each client starts the same pinned image with `docker run --rm -i`. Docker passes the Core settings and three-tool selection from the private file to the container. Keep the four optional grants set to `false` for the first read. Restart the server after changing [tool selection](/reference/configuration/#select-individual-tools).
 
 <ClientSetup />
 
+## Streamable HTTP
+
+Start the [Compose service](/getting-started/#docker-compose) and wait for it to become healthy. A client on the same host connects to `http://127.0.0.1:3000/mcp`. For a remote client, use your trusted HTTPS endpoint. Keep the Core key and secret on the server.
+
+For Codex, Claude Code, VS Code and OpenCode, set `KOMODO_MCP_BEARER` in the environment that launches the client to one token from the server’s `KOMODO_HTTP_TOKENS`. Use the HTTP entry in place of the stdio entry for `komodo`.
+
+### Codex over HTTP
+
+Add this table to `~/.codex/config.toml`, start a new session and open `/mcp` to check the connection. [Codex MCP configuration](https://learn.chatgpt.com/docs/extend/mcp)
+
+```toml title="~/.codex/config.toml"
+[mcp_servers.komodo]
+url = "http://127.0.0.1:3000/mcp"
+bearer_token_env_var = "KOMODO_MCP_BEARER"
+```
+
+### Claude Code and VS Code over HTTP
+
+Both clients accept the same JSON. In **Claude Code**, merge it into the project’s `.mcp.json`, approve the project server and open `/mcp`. In **VS Code** with the Copilot harness, merge it into `~/.copilot/mcp-config.json` (under `$COPILOT_HOME` if set). Run **MCP: List Servers** and start `komodo`. [Claude Code configuration](https://code.claude.com/docs/en/mcp#environment-variable-expansion-in-mcpjson) · [VS Code configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
+
+<Code lang="json" title="HTTP client configuration" code={PORTABLE_HTTP_CONFIG} />
+
+### OpenCode over HTTP
+
+Merge this entry into the project’s `opencode.jsonc`, restart the client and run `opencode mcp list`. The server authenticates with the header, so set `oauth` to `false`. [OpenCode remote servers](https://opencode.ai/docs/mcp-servers/#remote)
+
+```jsonc title="opencode.jsonc"
+{
+  "mcp": {
+    "servers": {
+      "komodo": {
+        "type": "remote",
+        "url": "http://127.0.0.1:3000/mcp",
+        "oauth": false,
+        "headers": {"Authorization": "Bearer {env:KOMODO_MCP_BEARER}"}
+      }
+    }
+  }
+}
+```
+
+### Claude Desktop over HTTPS
+
+For a local installation, use the [Claude Desktop stdio recipe](#claude-desktop). Desktop’s remote connectors run from Anthropic’s cloud and require an endpoint reachable there over HTTPS on port 443. If your organization has **Request headers** in the custom connector dialog, add your HTTPS `/mcp` URL, choose **No sign-in**, and set the required **Authorization** header to `Bearer <inbound MCP client token>`. If that field is unavailable, use the local Docker stdio recipe. [Network requirements](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) · [Request header availability and setup](https://claude.com/docs/connectors/custom/add-unlisted#authenticate-with-request-headers)
+
+Once connected, [verify discovery and your first read](/getting-started/#verify-your-first-read).
+
 ## Other clients and MCP Inspector
 
-Any MCP client that can launch a local stdio process works the same way: run the absolute executable path with no arguments and set the environment variables. For a scripted check without a model, the [interactive stdio walkthrough](/docs/mock-stdio/) generates a verified MCP Inspector 2.14.0 configuration against a synthetic mock Core and lists stacks from the CLI.
+For another local client, set the command to `docker` and pass the [Docker stdio arguments](/getting-started/#docker-stdio) as separate strings. For a scripted check without a model, the [interactive stdio walkthrough](/docs/mock-stdio/) generates a verified MCP Inspector 2.14.0 configuration against a synthetic mock Core and lists stacks from the CLI.
 
 ## If the server does not connect
 
-- **The client cannot start it:** check that the configured path is absolute and points to the executable from the verified archive or your local build.
+- **The client cannot start it:** check that Docker is running, the client can find the Docker CLI, the environment file path is absolute and the image is available to this Docker engine.
 - **It starts, then closes during initialization:** the startup `GetVersion` probe failed. Read the server's stderr for `configuration`, `authentication`, `unreachable`, or `timeout` and follow [Troubleshooting](/guides/troubleshooting/).
 - **It connects but tools are missing:** inspect the server’s [tool selection](/reference/configuration/#select-individual-tools) and local grants, restart it after changes, and run `tools/list` again.
-- **`list_stacks` returns an empty list:** the identity can read no Stacks. Check Core Read permissions; an empty list is not an error.
+- **`list_stacks` returns an empty list.** Try `page: 0` with the same `page_size`. If the first page is empty and you expected a Stack, check the account’s Read access to it in Core.

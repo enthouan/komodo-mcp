@@ -1,3 +1,5 @@
+import { INSTALL_IMAGE, STDIO_RUN_ARGS } from "./install.js";
+
 export type ClientKey = "codex" | "claude-code" | "claude-desktop" | "vscode" | "opencode";
 export type ClientIcon = "openai" | "claude" | "vscode" | "opencode";
 export type RecipeLanguage = "json" | "jsonc" | "toml";
@@ -9,6 +11,7 @@ export interface ClientSetup {
   description: string;
   configLocation: string;
   configTitle: string;
+  httpSection: string;
   language: RecipeLanguage;
   code: string;
   reload: string;
@@ -19,16 +22,39 @@ export interface ClientSetup {
   reviewed: string;
 }
 
-/** Placeholder for the compiled executable; clients need its absolute path. */
-export const EXECUTABLE_PLACEHOLDER = "/absolute/path/to/komodo-mcp";
+export const DOCKER_ENV_FILE_PLACEHOLDER = "/absolute/path/to/komodo.env";
+
+export const STARTER_ENV_FILE = `KOMODO_ADDRESS=https://core.example.test
+KOMODO_API_KEY=<scoped Core key>
+KOMODO_API_SECRET=<scoped Core secret>
+KOMODO_ENABLED_TOOLS=list_stacks,get_stack,stack_diagnose
+KOMODO_ALLOW_OPERATE=false
+KOMODO_ALLOW_CONFIGURATION_EDIT=false
+KOMODO_ALLOW_PRUNE=false
+KOMODO_ALLOW_TERMINAL=false`;
+
+export const DOCKER_STDIO_ARGS = [
+  ...STDIO_RUN_ARGS,
+  "--env-file", DOCKER_ENV_FILE_PLACEHOLDER, "--env", "KOMODO_TRANSPORT=stdio", INSTALL_IMAGE,
+];
+
+export const STDIO_SHELL_COMMAND = `docker ${STDIO_RUN_ARGS.join(" ")} --env-file "$PWD/komodo.env" --env KOMODO_TRANSPORT=stdio ${INSTALL_IMAGE}`;
+
+function dockerClientConfig(entry: Record<string, unknown>) {
+  return JSON.stringify({ mcpServers: { komodo: entry } }, null, 2);
+}
+
+export const PORTABLE_STDIO_CONFIG = dockerClientConfig({
+  type: "stdio", command: "docker", args: DOCKER_STDIO_ARGS,
+});
 
 export const VERIFY_PROMPT =
-  "List the stacks I can access in Komodo and show their current status. Use list_stacks and do not change anything.";
+  "Use list_stacks once with page 0 and page_size 1. Show me the Stack’s name and state. Do not change anything.";
 
 export const VERIFY_EXPECTED =
-  "Approve only list_stacks. It is read-only, needs no arguments, and returns one page of the Stacks your Core identity can read, each with its stable ID, state, and active target. Follow next_page with the same page_size until has_more is false. An empty list is a successful result when that identity can read no Stacks.";
+  "Approve the single list_stacks call. Expect up to one Stack that your Core account can read. Check its name and state against Core. An empty list is a successful read when the account has no visible Stacks.";
 
-/** Actual structuredContent returned by list_stacks({"page_size": 2}) from the repository's synthetic mock Core. */
+/** Example first page using the inventory in the repository’s synthetic mock Core. */
 export const VERIFY_EXAMPLE = `{
   "items": [
     {
@@ -42,65 +68,43 @@ export const VERIFY_EXAMPLE = `{
         "name": "fixture-server"
       },
       "service_count": 2
-    },
-    {
-      "id": "000000000000000000000004",
-      "name": "beta-other",
-      "template": false,
-      "state": "running",
-      "target": {
-        "kind": "server",
-        "id": "000000000000000000000009",
-        "name": "other-server"
-      },
-      "service_count": 2
     }
   ],
   "page": 0,
-  "page_size": 2,
+  "page_size": 1,
   "has_more": true,
   "next_page": 1
 }`;
 
-const READ_ONLY_GRANTS = [
-  "KOMODO_ALLOW_OPERATE",
-  "KOMODO_ALLOW_CONFIGURATION_EDIT",
-  "KOMODO_ALLOW_PRUNE",
-  "KOMODO_ALLOW_TERMINAL",
-] as const;
+// Claude Code and the VS Code Copilot harness both accept this portable HTTP configuration.
+export const PORTABLE_HTTP_CONFIG = `{
+  "mcpServers": {
+    "komodo": {
+      "type": "http",
+      "url": "http://127.0.0.1:3000/mcp",
+      "headers": {"Authorization": "Bearer \${KOMODO_MCP_BEARER}"}
+    }
+  }
+}`;
 
-const REVIEWED = "2026-11-16";
-
-function jsonEnvironment(values: Record<string, string>, indent: string) {
-  return Object.entries(values)
-    .map(([name, value]) => `${indent}"${name}": "${value}"`)
-    .join(",\n");
-}
-
-function readOnlyGrants(): Record<string, string> {
-  return Object.fromEntries(READ_ONLY_GRANTS.map((name) => [name, "false"]));
-}
+const REVIEWED = "2026-12-01";
+const PRIVATE_ENV_NOTE = "Keep komodo.env readable only by your user. The client configuration contains its absolute path and the pinned image reference.";
 
 export const CLIENT_SETUPS = [
   {
     key: "codex",
     icon: "openai",
     label: "Codex",
-    description:
-      "Codex reads MCP servers from config.toml. env_vars forwards the already exported Core connection values without writing them into the file.",
-    configLocation: "Add these tables to ~/.codex/config.toml (or .codex/config.toml in a trusted project).",
+    description: "Codex launches Docker as a local stdio MCP server. Put the image and the path to your private environment file in the arguments array.",
+    configLocation: "Add this table to ~/.codex/config.toml (or .codex/config.toml in a trusted project).",
     configTitle: "~/.codex/config.toml",
+    httpSection: "codex-over-http",
     language: "toml",
     code: `[mcp_servers.komodo]
-command = "${EXECUTABLE_PLACEHOLDER}"
-env_vars = ["KOMODO_ADDRESS", "KOMODO_API_KEY", "KOMODO_API_SECRET"]
-
-[mcp_servers.komodo.env]
-${READ_ONLY_GRANTS.map((name) => `${name} = "false"`).join("\n")}`,
-    reload:
-      "Start a new Codex session from the shell that exported the Core variables, then run codex mcp list or /mcp to confirm that komodo is listed.",
-    secretNote:
-      "Export KOMODO_ADDRESS, KOMODO_API_KEY, and KOMODO_API_SECRET before launching Codex. The TOML stores only their names.",
+command = "docker"
+args = ${JSON.stringify(DOCKER_STDIO_ARGS, null, 2)}`,
+    reload: "Start a new Codex session and run codex mcp list or /mcp to check the connection.",
+    secretNote: PRIVATE_ENV_NOTE,
     docsLabel: "Codex MCP documentation",
     docsUrl: "https://learn.chatgpt.com/docs/extend/mcp",
     reviewed: REVIEWED,
@@ -109,36 +113,14 @@ ${READ_ONLY_GRANTS.map((name) => `${name} = "false"`).join("\n")}`,
     key: "claude-code",
     icon: "claude",
     label: "Claude Code",
-    description:
-      "Claude Code expands ${VAR} references in a project-scoped .mcp.json, so the shared file names the Core credentials without containing them.",
-    configLocation:
-      "Export the three Core variables, then create .mcp.json at the project root. Claude Code asks you to approve project-scoped servers.",
+    description: "Claude Code launches the container from a project-scoped .mcp.json.",
+    configLocation: "Add this entry to .mcp.json at the project root. Claude Code asks you to approve project-scoped servers.",
     configTitle: ".mcp.json",
+    httpSection: "claude-code-and-vs-code-over-http",
     language: "json",
-    code: `{
-  "mcpServers": {
-    "komodo": {
-      "type": "stdio",
-      "command": "${EXECUTABLE_PLACEHOLDER}",
-      "args": [],
-      "env": {
-${jsonEnvironment(
-  {
-    KOMODO_ADDRESS: "${KOMODO_ADDRESS}",
-    KOMODO_API_KEY: "${KOMODO_API_KEY}",
-    KOMODO_API_SECRET: "${KOMODO_API_SECRET}",
-    ...readOnlyGrants(),
-  },
-  "        ",
-)}
-      }
-    }
-  }
-}`,
-    reload:
-      "Start a new Claude Code session, approve the project server, then run /mcp or claude mcp list and confirm that komodo is connected.",
-    secretNote:
-      "The file contains only environment-variable references, so it can be shared after review. Claude Code keeps an unset reference as literal text, which makes startup fail; export all three values first.",
+    code: PORTABLE_STDIO_CONFIG,
+    reload: "Start a new Claude Code session, approve the project server and open /mcp.",
+    secretNote: PRIVATE_ENV_NOTE,
     docsLabel: "Claude Code MCP documentation",
     docsUrl: "https://code.claude.com/docs/en/mcp",
     reviewed: REVIEWED,
@@ -147,35 +129,14 @@ ${jsonEnvironment(
     key: "claude-desktop",
     icon: "claude",
     label: "Claude Desktop",
-    description:
-      "Claude Desktop launches the compiled executable as a developer-defined local stdio server. komodo-mcp does not ship a desktop extension.",
-    configLocation:
-      "Open Settings → Developer → Edit Config and merge this entry into claude_desktop_config.json without removing other servers.",
+    description: "Claude Desktop starts Docker as a local server. Docker must be running when the desktop app opens.",
+    configLocation: "Open Settings → Developer → Edit Config and add this entry to claude_desktop_config.json.",
     configTitle: "claude_desktop_config.json",
+    httpSection: "claude-desktop-over-https",
     language: "json",
-    code: `{
-  "mcpServers": {
-    "komodo": {
-      "command": "${EXECUTABLE_PLACEHOLDER}",
-      "args": [],
-      "env": {
-${jsonEnvironment(
-  {
-    KOMODO_ADDRESS: "https://komodo.example.test",
-    KOMODO_API_KEY: "replace-in-this-user-local-file",
-    KOMODO_API_SECRET: "replace-in-this-user-local-file",
-    ...readOnlyGrants(),
-  },
-  "        ",
-)}
-      }
-    }
-  }
-}`,
-    reload:
-      "Fully quit and reopen Claude Desktop, then open Connectors → Manage connectors and select komodo to see its tools. Server stderr is written to mcp-server-komodo.log in Claude's log directory.",
-    secretNote:
-      "This user-local file holds the Core API key and secret in plaintext. Restrict access to it and never copy it into a repository or support request.",
+    code: dockerClientConfig({ command: "docker", args: DOCKER_STDIO_ARGS }),
+    reload: "Fully quit and reopen Claude Desktop, then open Connectors → Manage connectors and select komodo. Desktop writes server diagnostics to mcp-server-komodo.log.",
+    secretNote: PRIVATE_ENV_NOTE,
     docsLabel: "MCP local-server guide",
     docsUrl: "https://modelcontextprotocol.io/docs/develop/connect-local-servers",
     reviewed: REVIEWED,
@@ -184,36 +145,14 @@ ${jsonEnvironment(
     key: "vscode",
     icon: "vscode",
     label: "VS Code",
-    description:
-      "VS Code's Copilot harness reads the portable mcpServers format and expands ${NAME} references in a stdio server's command, args, and env.",
-    configLocation:
-      "Merge this entry into ~/.copilot/mcp-config.json ($COPILOT_HOME/mcp-config.json when set), or add it with MCP: Add Server → Global.",
+    description: "VS Code’s Copilot harness accepts the portable stdio configuration below.",
+    configLocation: "Add this entry to ~/.copilot/mcp-config.json ($COPILOT_HOME/mcp-config.json when set), or use MCP: Add Server → Global → Copilot Global.",
     configTitle: "~/.copilot/mcp-config.json",
+    httpSection: "claude-code-and-vs-code-over-http",
     language: "json",
-    code: `{
-  "mcpServers": {
-    "komodo": {
-      "type": "stdio",
-      "command": "${EXECUTABLE_PLACEHOLDER}",
-      "args": [],
-      "env": {
-${jsonEnvironment(
-  {
-    KOMODO_ADDRESS: "${KOMODO_ADDRESS}",
-    KOMODO_API_KEY: "${KOMODO_API_KEY}",
-    KOMODO_API_SECRET: "${KOMODO_API_SECRET}",
-    ...readOnlyGrants(),
-  },
-  "        ",
-)}
-      }
-    }
-  }
-}`,
-    reload:
-      "Launch VS Code from an environment that defines the Core variables, then run MCP: List Servers and start komodo. Adding configuration alone does not confirm that a chat session can use it; run the verification call.",
-    secretNote:
-      "The portable file does not support ${input:…} prompts, so keep the values in the environment rather than in the file. The older editor-managed servers format in mcp.json is deprecated by VS Code.",
+    code: PORTABLE_STDIO_CONFIG,
+    reload: "Run MCP: List Servers, select komodo and start it. Verify the connection from a chat.",
+    secretNote: PRIVATE_ENV_NOTE,
     docsLabel: "VS Code MCP configuration reference",
     docsUrl: "https://code.visualstudio.com/docs/agents/reference/mcp-configuration",
     reviewed: REVIEWED,
@@ -222,38 +161,17 @@ ${jsonEnvironment(
     key: "opencode",
     icon: "opencode",
     label: "OpenCode",
-    description:
-      "OpenCode starts local servers from a command array and substitutes {env:NAME} inside JSON strings.",
-    configLocation:
-      "Merge this into the project's opencode.jsonc, or add the server with opencode mcp add --global for every project.",
+    description: "OpenCode puts the Docker command and its arguments together in one array.",
+    configLocation: "Add this entry to the project’s opencode.jsonc, or use opencode mcp add --global for every project.",
     configTitle: "opencode.jsonc",
+    httpSection: "opencode-over-http",
     language: "jsonc",
-    code: `{
-  "$schema": "https://opencode.ai/config.json",
-  "mcp": {
-    "servers": {
-      "komodo": {
-        "type": "local",
-        "command": ["${EXECUTABLE_PLACEHOLDER}"],
-        "environment": {
-${jsonEnvironment(
-  {
-    KOMODO_ADDRESS: "{env:KOMODO_ADDRESS}",
-    KOMODO_API_KEY: "{env:KOMODO_API_KEY}",
-    KOMODO_API_SECRET: "{env:KOMODO_API_SECRET}",
-    ...readOnlyGrants(),
-  },
-  "          ",
-)}
-        }
-      }
-    }
-  }
-}`,
-    reload:
-      "Restart OpenCode from the shell that exported the Core variables and confirm that the komodo server is connected and its tools are listed.",
-    secretNote:
-      "Shell-style $NAME is not expanded in OpenCode JSON strings; use the {env:NAME} form shown so the file never contains the credentials.",
+    code: JSON.stringify({
+      $schema: "https://opencode.ai/config.json",
+      mcp: { servers: { komodo: { type: "local", command: ["docker", ...DOCKER_STDIO_ARGS] } } },
+    }, null, 2),
+    reload: "Restart OpenCode and run opencode mcp list to check the connection.",
+    secretNote: PRIVATE_ENV_NOTE,
     docsLabel: "OpenCode MCP server documentation",
     docsUrl: "https://opencode.ai/docs/mcp-servers/",
     reviewed: REVIEWED,

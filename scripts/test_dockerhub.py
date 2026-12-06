@@ -1,0 +1,405 @@
+import argparse
+import contextlib
+import io
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from urllib.error import HTTPError
+from unittest.mock import Mock, patch
+
+import dockerhub
+import dockerhub_registry as registry
+import release
+import test_container_release as fixture
+
+REVISION = "e" * 40
+RAW = b"fixture index"
+DIGEST = registry.describe(RAW)
+OTHER = registry.describe(b"other")
+PROOF = registry.describe(b"signed evidence")
+IDENTITY = {"index_digest": DIGEST, "referrers": {DIGEST: []}, "platforms": {}, "blob_count": 2}
+
+
+class Tags:
+    def __init__(self):
+        self.tags = {}
+
+    def manifest(self, tag):
+        if tag not in self.tags:
+            raise dockerhub.Missing(tag)
+        return self.tags[tag]
+
+
+class DockerHubPolicy(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.args = argparse.Namespace(tag="v1.0.0", revision=REVISION, digest=DIGEST, tag_object=REVISION,
+                                       source_sha256="b" * 64, evidence_digest=PROOF)
+        self.m = dockerhub.DockerHubPublisher(self.args, self.root)
+        self.m.hub = Tags()
+        self.m.source = Tags()
+        self.m.source_graph = Mock(return_value=IDENTITY)
+        self.m.verify_evidence = Mock(return_value=PROOF)
+        self.m.copy_evidence = Mock(side_effect=lambda _: self.m.hub.tags.update({self.m.evidence_tag: b"signed evidence"}))
+        self.m.login = Mock()
+        self.m.release_state = Mock(return_value=(True, []))
+        self.m.copy = Mock(side_effect=lambda: self.m.hub.tags.update({"1.0.0": RAW}))
+        self.m.put_latest = Mock(side_effect=lambda raw: self.m.hub.tags.update(latest=raw))
+        graph = patch.object(dockerhub, "graph", return_value=IDENTITY)
+        self.graph = graph.start()
+        self.addCleanup(graph.stop)
+        self.proof_graph = self.enterContext(patch.object(dockerhub, "evidence_graph", return_value={
+            "manifest_digest": PROOF, "referrers": {PROOF: []}, "blob_count": 5}))
+
+    def run_publication(self, write):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return dockerhub.reconcile(self.m, write)
+
+    def test_preview_then_first_copy_and_matching_retry(self):
+        plan = self.run_publication(False)
+        self.assertTrue(plan["copy_or_repair_exact"] and plan["advance_latest"])
+        self.m.login.assert_not_called()
+        self.m.copy_evidence.assert_not_called()
+        self.m.copy.assert_not_called()
+        self.m.put_latest.assert_not_called()
+        result = self.run_publication(True)
+        self.assertEqual(result["dockerhub_status"], "verified")
+        self.assertEqual(result["verified_hub"]["index_digest"], DIGEST)
+        self.assertEqual(self.m.hub.tags, {"1.0.0": RAW, "latest": RAW, self.m.evidence_tag: b"signed evidence"})
+        self.m.copy_evidence.assert_called_once_with(PROOF)
+        self.run_publication(True)
+        self.m.copy.assert_called_once()
+        self.m.put_latest.assert_called_once_with(RAW)
+        self.m.login.assert_called_once()
+
+    def test_foreign_version_or_unknown_latest_stops_before_write(self):
+        for tag in ("1.0.0", "latest"):
+            self.m.hub.tags = {tag: b"other"}
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                self.run_publication(True)
+        self.m.copy.assert_not_called()
+
+    def test_older_retry_and_prerelease_skip_latest(self):
+        for version in ("1.0.0", "1.2.0-rc.1"):
+            self.m.version = self.m.hub_tag = version
+            self.m.release_state.return_value = (False, [])
+            self.m.hub.tags = {"1.0.0": b"baseline", version: RAW, "latest": b"newer stable"}
+            self.m.source.tags = {"v1.0.0": self.m.hub.tags["1.0.0"]}
+            self.run_publication(True)
+            self.assertEqual(self.m.hub.tags["latest"], b"newer stable")
+        self.m.put_latest.assert_not_called()
+        self.m.copy.assert_not_called()
+
+    def test_conflicting_evidence_blocks_all_writes_before_image_copy(self):
+        self.m.hub.tags[self.m.evidence_tag] = b"unrelated proof"
+        with self.assertRaisesRegex(ValueError, "conflicting immutable Docker Hub evidence"):
+            self.run_publication(True)
+        self.m.login.assert_not_called()
+
+    def test_missing_evidence_tag_is_repaired_without_touching_matching_image(self):
+        self.m.hub.tags = {"1.0.0": RAW, "latest": RAW}
+
+        def lost_response(identifier):
+            self.assertEqual(identifier, PROOF)
+            self.m.hub.tags[self.m.evidence_tag] = b"signed evidence"
+            raise subprocess.TimeoutExpired("regctl", 1)
+
+        self.m.copy_evidence.side_effect = lost_response
+        self.run_publication(True)
+        self.run_publication(True)
+        self.m.copy_evidence.assert_called_once()
+        self.m.copy.assert_not_called()
+        self.m.put_latest.assert_not_called()
+        self.m.verify_evidence.assert_any_call(self.m.hub, IDENTITY)
+
+    def test_different_valid_ghcr_evidence_stops_before_copy(self):
+        self.m.verify_evidence.return_value = OTHER
+        with self.assertRaisesRegex(ValueError, "differs from verified release receipt"):
+            self.run_publication(True)
+        self.m.login.assert_not_called()
+
+    def test_preflight_requires_zero_uploads_and_matching_public_snapshots(self):
+        self.m.release = {"id": 7, "tag_name": "v1.0.0"}
+        self.m.github = Mock()
+        self.m.github.assets.return_value = []
+        with patch.object(dockerhub, "verify_tag_sources") as read:
+            self.m.read_public_source()
+            read.assert_called_once_with(self.m.release, self.m.revision)
+            self.m.github.assets.return_value = [{"name": "unexpected"}]
+            with self.assertRaisesRegex(ValueError, "zero uploaded"):
+                self.m.read_public_source()
+            self.assertEqual(read.call_count, 1)
+
+    def test_failed_destination_signature_blocks_latest(self):
+        self.m.hub.tags = {self.m.evidence_tag: b"signed evidence", "1.0.0": RAW}
+        def substituted(reader, _identity):
+            if reader is self.m.hub:
+                raise ValueError("unexpected signing identity")
+            return PROOF
+
+        self.m.verify_evidence.side_effect = substituted
+        with self.assertRaisesRegex(ValueError, "signing identity"):
+            self.run_publication(True)
+        self.m.login.assert_not_called()
+
+    def test_first_selected_mirror_can_follow_a_ghcr_only_release(self):
+        for version, eligible in (("1.1.0", True), ("1.1.0-rc.1", False)):
+            with self.subTest(version=version):
+                self.m.version = self.m.hub_tag = version
+                self.m.release_state.return_value = (eligible, [])
+                self.m.hub.tags.clear()
+                self.m.copy.side_effect = lambda: self.m.hub.tags.update({self.m.hub_tag: RAW})
+                result = self.run_publication(True)
+                self.assertEqual(result["dockerhub_status"], "verified")
+                self.assertEqual(self.m.hub.tags.get("latest"), RAW if eligible else None)
+                self.assertEqual(self.m.hub.tags[version], RAW)
+                self.assertNotIn("1.0.0", self.m.hub.tags)
+
+    def test_latest_requires_verified_previous_pin(self):
+        self.m.version = self.m.hub_tag = "1.1.0"
+        self.m.release_state.return_value = (True, [{"tag_name": "v1.0.0"}])
+        self.m.source.tags = {"v1.0.0": b"older"}
+        self.m.hub.tags = {"1.0.0": b"older", "1.1.0": RAW, "latest": b"older"}
+        self.run_publication(True)
+        self.m.put_latest.assert_called_once_with(RAW)
+        self.m.copy.assert_not_called()
+
+    def test_lost_write_response_reads_back_without_repeating_copy(self):
+        def lost():
+            self.m.hub.tags["1.0.0"] = RAW
+            raise subprocess.TimeoutExpired("regctl", 1)
+        self.m.copy.side_effect = lost
+        self.run_publication(True)
+        self.m.copy.assert_called_once()
+        self.m.put_latest.assert_called_once()
+
+    def test_unconfirmed_write_only_retries_reads(self):
+        operation = Mock(side_effect=OSError)
+        read = Mock(side_effect=dockerhub.Missing)
+        with self.assertRaises(dockerhub.Missing):
+            dockerhub.readback(operation, read, sleep=lambda _: None)
+        operation.assert_called_once()
+        self.assertEqual(read.call_count, 4)
+
+    def test_older_and_prerelease_classification_from_published_releases(self):
+        m = dockerhub.DockerHubPublisher(self.args, self.root)
+        m.git = Mock()
+        m.git.remote_tag.return_value = REVISION
+        m.github = Mock()
+        def release(version, number, pre):
+            return {"id": number, "name": "v" + version, "tag_name": "v" + version, "body": "notes",
+                    "draft": False, "prerelease": pre, "published_at": "today"}
+        for v, pre in [("1.0.0", False), ("1.2.0-rc.1", True)]:
+            m.version = v
+            m.git.metadata.return_value = {"tag": "v" + v, "version": v, "prerelease": pre,
+                                           "notes": "notes\n", "notes_sha256": "..."}
+            m.github.releases.return_value = [release(v, 1, pre), release("1.1.0", 2, False)]
+            m.github.latest.return_value = 2
+            m.github.releases.return_value[0]["body"] = dockerhub.packaged_notes(
+                m.git.metadata.return_value, m.revision, m.identifier, dockerhub_mirror=True)["notes"]
+            m.github.latest.return_value = 2
+            self.assertFalse(m.release_state()[0])
+
+    def test_partial_referrers_repair_and_unexpected_referrer_rejection(self):
+        self.m.hub.tags = {"1.0.0": RAW, "latest": RAW}
+        source = dict(IDENTITY, referrers={DIGEST: [OTHER], OTHER: []})
+        self.m.source_graph.return_value = source
+        self.graph.side_effect = [IDENTITY, IDENTITY, source]
+        self.run_publication(True)
+        self.m.copy.assert_called_once()
+        self.m.put_latest.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "unexpected destination"):
+            dockerhub.equivalent(IDENTITY, source)
+
+    def test_ambiguous_remote_error_stops_before_copy(self):
+        self.m.hub.tags = {"1.0.0": RAW}
+        self.graph.side_effect = RuntimeError("HTTP 429")
+        with self.assertRaisesRegex(RuntimeError, "429"):
+            self.run_publication(True)
+        self.m.login.assert_not_called()
+
+    def test_scoped_collaborator_login_preserves_the_fixed_destination(self):
+        m = dockerhub.DockerHubPublisher(self.args, self.root)
+        with patch.dict("os.environ", {"DOCKERHUB_TOKEN": "fixture", "DOCKERHUB_USERNAME": "publishbot"}), \
+                patch.object(m, "writer") as write:
+            m.login()
+            write.assert_called_once_with("registry", "login", "docker.io", "--user", "publishbot",
+                                          "--pass-stdin", data=b"fixture")
+            self.assertEqual(m.hub.image, "docker.io/enthouan/komodo-mcp")
+
+    def test_workflow_serializes_all_writer_tags(self):
+        workflow = (dockerhub.ROOT / ".github/workflows/dockerhub.yml").read_text()
+        preview, writer = workflow.split("\n  publish:\n")
+        self.assertTrue(workflow.startswith("name: dockerhub\n"))
+        self.assertIn("python3 scripts/dockerhub.py preview", preview)
+        self.assertIn("python3 scripts/dockerhub.py publish", writer)
+        self.assertNotIn("secrets.", preview)
+        self.assertIn("environment: dockerhub", writer)
+        self.assertIn("group: dockerhub-komodo-mcp-writer\n", writer)
+        self.assertIn("cancel-in-progress: false", writer)
+        self.assertIn("needs: preview", writer)
+        self.assertIn("github.ref == 'refs/heads/main'", writer)
+
+
+class EmptyRegistry(unittest.TestCase):
+    def test_name_unknown_requires_an_independently_public_hub_repository(self):
+        def missing_name(image, ref):
+            reader = registry.Reader(image, {})
+            reader.token = "fixture"
+            url = f"https://{reader.host}/v2/{registry.REPOSITORY}/manifests/{ref}"
+            reader.opener = Mock()
+            response = io.BytesIO(b'{"errors":[{"code":"NAME_UNKNOWN"}]}')
+            reader.opener.open.side_effect = HTTPError(url, 404, "Not Found", {}, response)
+            return registry.tag_digest(reader, ref)
+
+        with patch.object(registry, "repository_public") as inspect:
+            self.assertIsNone(missing_name(registry.DESTINATION, "1.0.0"))
+            inspect.assert_called_once()
+            inspect.side_effect = RuntimeError("repository no longer public")
+            with self.assertRaisesRegex(RuntimeError, "no longer public"):
+                missing_name(registry.DESTINATION, "1.0.0")
+            for image, reference in [(registry.DESTINATION, DIGEST), (registry.SOURCE, "v1.0.0")]:
+                with self.assertRaisesRegex(RuntimeError, "HTTP 404"):
+                    missing_name(image, reference)
+
+
+class PublisherDispatch(unittest.TestCase):
+    def test_receipt_verification_precedes_preview_or_protected_writer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            receipt = Path(directory) / "receipt.json"
+            receipt.write_text('{"package_identity":{}}')
+            source = "komodo-mcp-v1.0.0-source.tar.gz"
+            verified = {"tag": "v1.0.0", "commit": REVISION, "tag_object": "a" * 40,
+                        "published_image": {"index_digest": DIGEST},
+                        "assets": {}, "evidence_manifest_digest": OTHER, "dockerhub_mirror": True,
+                        "package_identity": {"container": {"source_sha256": "b" * 64}},
+                        "verified_provenance": {"native": {"subjects": {source: "b" * 64}},
+                                                "oci": {"subjects": {registry.SOURCE: DIGEST[7:]}}}}
+            args = ["dockerhub", "--version", "1.0.0", "--commit", REVISION, "--receipt", str(receipt)]
+            with patch.object(release, "Git"), patch.object(release, "GitHub") as github, \
+                    patch.object(release.Packages, "from_receipt"), contextlib.redirect_stdout(io.StringIO()), \
+                    patch.object(release, "reconcile_packages", return_value=verified) as verify:
+                for authorization, publish in [([], "false"), (["--authorized"], "true")]:
+                    release.main(args + authorization)
+                    verify.assert_called_once()
+                    verify.reset_mock()
+                    github.return_value.call.assert_called_once_with(
+                        "workflow", "run", "dockerhub.yml", "--repo", registry.REPOSITORY, "--ref", "main",
+                        "-f", "tag=v1.0.0", "-f", "revision=" + REVISION, "-f", "digest=" + DIGEST,
+                        "-f", "tag_object=" + "a" * 40, "-f", "source_sha256=" + "b" * 64,
+                        "-f", "evidence_digest=" + OTHER, "-f", "publish=" + publish)
+                    github.return_value.call.reset_mock()
+                verified["assets"]["unrelated"] = {}
+                with self.assertRaisesRegex(release.ReleaseError, "verified native and OCI evidence"):
+                    release.main(args)
+                github.return_value.call.assert_not_called()
+                del verified["assets"]["unrelated"]
+                verified["dockerhub_mirror"] = False
+                with self.assertRaisesRegex(release.ReleaseError, "selected mirror"):
+                    release.main(args)
+                github.return_value.call.assert_not_called()
+                verified["dockerhub_mirror"] = True
+                verified["published_image"]["index_digest"] = OTHER
+                with self.assertRaisesRegex(release.ReleaseError, "verified OCI provenance"):
+                    release.main(args + ["--authorized"])
+                github.return_value.call.assert_not_called()
+
+
+class LayoutReader(registry.Reader):
+    """Run the normal anonymous graph verifier over real, registry-free OCI layouts."""
+
+    def __init__(self, path, env):
+        self.path = path
+        self.image = "ocidir://" + str(path)
+        self.env = env
+
+    def open(self, kind, ref):
+        return (self.path / "blobs" / "sha256" / ref[7:]).open("rb")
+
+    def manifest(self, ref):
+        return (self.path / "blobs" / "sha256" / ref[7:]).read_bytes()
+
+
+@unittest.skipUnless(shutil.which("regctl"), "pinned regctl exercised by Docker Hub fixtures job")
+class RecursiveCopy(unittest.TestCase):
+    def test_explicit_evidence_and_its_child_survive_asymmetric_registry_discovery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            version = "1.0.0"
+            with patch.object(fixture, "VERSION", version):
+                receipt, _ = fixture.build_fixture(root, attached=True)
+            index = receipt["index_digest"]
+            args = argparse.Namespace(tag="v" + version, revision=fixture.REVISION, digest=index, tag_object=None,
+                                      source_sha256="b" * 64, evidence_digest=PROOF)
+            publisher = dockerhub.DockerHubPublisher(args, root)
+            source, hub = (LayoutReader(root / role, publisher.env["anonymous"]) for role in ("source", "hub"))
+            with tarfile.open(root / fixture.oci.ARCHIVE) as archive:
+                archive.extractall(source.path, filter="data")
+            regctl_env = source.env
+
+            def attach(subject, data):
+                subprocess.run(["regctl", "artifact", "put", "--artifact-type", "application/example+json",
+                                "--subject", source.image + "@" + subject], env=regctl_env, check=True,
+                               input=data, capture_output=True)
+
+            attach(index, b'{"fixture":"evidence"}')
+            proof, = (x["digest"] for x in source.referrers(index))
+            attach(proof, b'{"fixture":"nested attachment"}')
+            nested, = (x["digest"] for x in source.referrers(proof))
+            with patch.object(dockerhub, "SOURCE", source.image), patch.object(dockerhub, "DESTINATION", hub.image):
+                publisher.copy()
+                # Start with an exact image copy. Add a new nested attachment only to the source.
+                attach(nested, b'{"fixture":"third level"}')
+                src_proof = registry.evidence_graph(source, proof, index)
+                with self.assertRaisesRegex(registry.Missing, "missing source referrers"):
+                    dockerhub.equivalent(src_proof, registry.evidence_graph(hub, proof, index))
+                publisher.copy_evidence(proof)
+            self.assertEqual(src_proof, registry.evidence_graph(hub, proof, index))
+            self.assertEqual(len(src_proof["referrers"]), 3)
+
+            for hidden in (source, hub):
+                listing = hidden.referrers
+                def list_except_proof(key):
+                    entries = listing(key)
+                    return [d for d in entries if d["digest"] != proof] if key == index else entries
+                with self.subTest(hidden=hidden.image), patch.object(hidden, "referrers", list_except_proof):
+                    src = registry.graph(source, index, version, fixture.REVISION, evidence_digest=proof)
+                    dest = registry.graph(hub, index, version, fixture.REVISION, evidence_digest=proof)
+                    dockerhub.equivalent(src, dest)
+                    self.assertNotIn(proof, src["referrers"])
+                    dockerhub.equivalent(registry.evidence_graph(source, proof, index),
+                                         registry.evidence_graph(hub, proof, index))
+
+    def test_copy_embedded_and_external_attestations_then_detect_corrupt_blob(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            args = argparse.Namespace(tag="v1.0.0", revision=fixture.REVISION, digest=DIGEST, tag_object=None,
+                                      source_sha256="b" * 64, evidence_digest=PROOF)
+            m = dockerhub.DockerHubPublisher(args, root)
+            with patch.object(fixture, "VERSION", m.version):
+                receipt, _ = fixture.build_fixture(root, attached=True)
+            m.identifier = receipt["index_digest"]
+            source, hub = (LayoutReader(root / role, m.env["anonymous"]) for role in ("source", "hub"))
+            with tarfile.open(root / fixture.oci.ARCHIVE) as archive:
+                archive.extractall(source.path, filter="data")
+            for subject in [m.identifier, receipt["platforms"]["linux/arm64"]["manifest_digest"]]:
+                subprocess.run(["regctl", "artifact", "put", "--artifact-type", "application/spdx+json",
+                                "--subject", source.image + "@" + subject], env=source.env, check=True,
+                               input=b'{"fixture":"attestation"}', capture_output=True)
+            with patch.object(dockerhub, "SOURCE", source.image), patch.object(dockerhub, "DESTINATION", hub.image):
+                m.copy()
+            before = registry.graph(source, m.identifier, m.version, m.revision)
+            after = registry.graph(hub, m.identifier, m.version, m.revision)
+            dockerhub.equivalent(before, after)
+            self.assertEqual(set(after["platforms"]), {"linux/amd64", "linux/arm64"})
+            self.assertEqual(sum(map(len, after["referrers"].values())), 4)
+            config = receipt["platforms"]["linux/amd64"]["config_digest"]
+            (hub.path / "blobs" / "sha256" / config[7:]).write_bytes(b"corrupt")
+            with self.assertRaisesRegex(ValueError, "blob identity"):
+                registry.graph(hub, m.identifier, m.version, m.revision)

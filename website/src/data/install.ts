@@ -1,45 +1,36 @@
-import { INSTALLATION_RELEASE_TAG } from "./publication.js";
+import { previewCandidate } from "./installation-preview.js";
+import { PUBLISHED_RELEASE_TAG } from "./publication.js";
 import { REPOSITORY_URL } from "./repository.js";
 
-export const RELEASE_IMAGE = `ghcr.io/enthouan/komodo-mcp:${INSTALLATION_RELEASE_TAG}`;
-const asset = (name: string) => `${REPOSITORY_URL}/releases/download/${INSTALLATION_RELEASE_TAG}/${name}`;
-export const INSTALLATION_SOURCE_URL = asset(`komodo-mcp-${INSTALLATION_RELEASE_TAG}-source.tar.gz`);
-const source = { label: "Matching Corresponding Source", href: INSTALLATION_SOURCE_URL };
-const checksums = { label: "SHA-256 checksums", href: asset("SHA256SUMS") };
-const license = { label: "License", href: asset("LICENSE") };
-const notices = { label: "Third-party notices", href: asset("THIRD-PARTY-NOTICES") };
-
-const platforms = [
-  ["Linux · x86-64", "x86_64-unknown-linux-musl"],
-  ["Linux · ARM64", "aarch64-unknown-linux-musl"],
-  ["macOS · Intel", "x86_64-apple-darwin"],
-  ["macOS · Apple silicon", "aarch64-apple-darwin"],
-] as const;
-
-export const INSTALL_METHODS = [
-  {
-    key: "binary",
-    label: "Native stdio",
-    summary: "Choose the archive for the machine that runs your MCP client. Verify its checksum, extract the executable, and configure your client to launch it.",
-    guide: "/docs/self-hosted-beta/#native-stdio",
-    guideLabel: "Install and connect over stdio",
-    links: [
-      ...platforms.map(([label, target]) => ({ label, href: asset(`komodo-mcp-${INSTALLATION_RELEASE_TAG}-${target}.tar.gz`) })),
-      checksums, source, license, notices,
-    ],
+// Add a digest after receipt-based public verification on the release tracking issue.
+const verifiedImages: Readonly<Record<string, { ghcr: string; dockerHub?: string; hasImageHealthcheck?: boolean }>> = {
+  "v0.9.0": {
+    ghcr: "sha256:0dac5c0d80dd463c8d4eed87a8538606f2059988eb90862f8404177016ab3b21",
+    hasImageHealthcheck: true,
   },
-  {
-    key: "docker",
-    label: "Docker Compose",
-    summary: "Run a persistent authenticated HTTP service. Compose publishes the host port on loopback. Configure a separate inbound bearer token and a Core identity before starting the service.",
-    guide: "/docs/self-hosted-beta/#docker-compose",
-    guideLabel: "Install and connect over HTTP",
-    links: [
-      { label: "Versioned Compose file", href: `https://raw.githubusercontent.com/enthouan/komodo-mcp/${INSTALLATION_RELEASE_TAG}/compose.yaml` },
-      { label: "Container image on GHCR", href: "https://github.com/users/enthouan/packages/container/package/komodo-mcp" },
-      checksums, source, license, notices,
-    ],
-  },
-] as const;
-
-export type InstallMethod = (typeof INSTALL_METHODS)[number];
+};
+const publishedImage = verifiedImages[PUBLISHED_RELEASE_TAG];
+if (!publishedImage) {
+  throw new Error(`Missing verified GHCR digest for ${PUBLISHED_RELEASE_TAG}`);
+}
+if (publishedImage.dockerHub && publishedImage.dockerHub !== publishedImage.ghcr) {
+  throw new Error(`Docker Hub and GHCR digests differ for ${PUBLISHED_RELEASE_TAG}`);
+}
+export const RELEASE_IMAGE = `ghcr.io/enthouan/komodo-mcp:${PUBLISHED_RELEASE_TAG}@${publishedImage.ghcr}`;
+// Record the Hub digest for a release only after its anonymous mirror verification.
+export const DOCKER_HUB_IMAGE = !previewCandidate && publishedImage.dockerHub
+  ? `docker.io/enthouan/komodo-mcp:${PUBLISHED_RELEASE_TAG.slice(1)}@${publishedImage.dockerHub}`
+  : undefined;
+export const STDIO_RUN_ARGS = ["run", "--rm", "-i"];
+if (!previewCandidate && publishedImage.hasImageHealthcheck) STDIO_RUN_ARGS.push("--no-healthcheck");
+export const INSTALL_IMAGE = previewCandidate
+  ? `komodo-mcp-candidate@${previewCandidate.indexDigest}`
+  : RELEASE_IMAGE;
+export const INSTALL_COMPOSE_URL = `https://raw.githubusercontent.com/enthouan/komodo-mcp/${previewCandidate?.revision ?? PUBLISHED_RELEASE_TAG}/compose.yaml`;
+export function installationSourceUrl(tag: string) {
+  if (tag === "v0.8.0" || tag === "v0.9.0") {
+    return `${REPOSITORY_URL}/releases/download/${tag}/komodo-mcp-${tag}-source.tar.gz`;
+  }
+  return `${REPOSITORY_URL}/tree/${tag}`;
+}
+export const INSTALLATION_SOURCE_URL = installationSourceUrl(PUBLISHED_RELEASE_TAG);

@@ -1,7 +1,7 @@
 /**
  * Presentation metadata for repository guides rendered from `docs/*.md`.
  * Page content always comes from the versioned Markdown file; a contract test
- * requires every guide in `docs/` to appear here exactly once.
+ * requires every published guide in `docs/` to appear here exactly once.
  */
 export type OperatorGuide = {
   slug: string;
@@ -18,7 +18,6 @@ export const OPERATOR_GUIDE_GROUPS = [
   {
     label: "Inspect and diagnose",
     guides: [
-      { slug: "self-hosted-beta", label: "Self-hosted beta installation", description: "Verify a native archive and run stdio, or start authenticated HTTP with the version-matched Compose file." },
       { slug: "operator-quickstart", label: "First read, stack diagnosis and recovery", description: "Scope a Core account, connect a client, diagnose a Stack by its returned ID, and recover an interrupted staging operation." },
       { slug: "mock-stdio", label: "Interactive stdio walkthrough", description: "Run the synthetic mock Core, generate an MCP Inspector configuration, and troubleshoot startup with safe diagnostics." },
       { slug: "diagnostics", label: "Diagnostic tools", description: "Fleet health, incident history, bounded workload logs, and evidence-backed stack diagnosis." },
@@ -73,7 +72,8 @@ export const OPERATOR_GUIDE_GROUPS = [
     label: "Support and upgrades",
     guides: [
       { slug: "stable-support", label: "Stable support policy", description: "Check your platform, Core version, MCP client and transport against the tested stable contract." },
-      { slug: "upgrade-v1", label: "Upgrade and rollback", description: "Move a published v0.9.0 installation to v1.0.0, check its identity and access, and restore the previous package." },
+      { slug: "upgrade-v1", label: "Change or restore an image pin", description: "Pin a Docker image, restart the service or client, and verify its identity and access." },
+      { slug: "migrate-native", label: "Move a native client to Docker", description: "Switch a v0.8.0 or v0.9.0 executable to Docker stdio and keep a working rollback." },
     ],
   },
   {
@@ -87,9 +87,9 @@ export const OPERATOR_GUIDE_GROUPS = [
   {
     label: "Project",
     guides: [
-      { slug: "container", label: "Docker Compose installation", description: "Run the multi-platform image with runtime credentials, verify the authenticated listener, and find matching source and notices." },
-      { slug: "distribution", label: "Native binaries and matching source", description: "Verify a native archive, check its platform requirements, and rebuild from the bundled source and dependencies." },
-      { slug: "stable-verification", label: "Verify a stable release", description: "Check native archives and image digests against signed provenance and inspect their bills of materials." },
+      { slug: "container", label: "Docker image and Compose", description: "Use the multi-platform image with runtime credentials, check the HTTP endpoint, and find matching source and notices." },
+      { slug: "distribution", label: "Native build artifacts", description: "Inspect native artifacts from earlier builds and rebuild from their bundled source and dependencies." },
+      { slug: "stable-verification", label: "Verify a stable release", description: "Verify the release source, image index and platform digests against the signed build evidence." },
       { slug: "maintenance", label: "Repository maintenance", description: "Dependency updates, required checks, main-branch protection, and release compatibility." },
     ],
   },

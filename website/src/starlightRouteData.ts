@@ -1,4 +1,5 @@
 import { defineRouteMiddleware } from "@astrojs/starlight/route-data";
+import { CATALOG_CATEGORIES } from "./data/catalog-search.js";
 
 const WEBSITE_NAME = "komodo-mcp";
 
@@ -16,6 +17,15 @@ export const onRequest = defineRouteMiddleware(async (context, next) => {
       return [entry];
     });
     return;
+  }
+
+  if (route.id === "reference/tools" && route.toc) {
+    route.toc.items.push(...CATALOG_CATEGORIES.map(({ id, label }) => ({
+      depth: 2,
+      slug: `tool-group-${id}`,
+      text: label,
+      children: [],
+    })));
   }
 
   if (route.entry.id !== "") return;

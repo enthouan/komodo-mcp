@@ -5,8 +5,8 @@ from pathlib import Path
 import re
 
 REPOSITORY = "enthouan/komodo-mcp"
-TARGETS = ("x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl",
-           "x86_64-apple-darwin", "aarch64-apple-darwin")
+LINUX_TARGETS = ("x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl")
+TARGETS = (*LINUX_TARGETS, "x86_64-apple-darwin", "aarch64-apple-darwin")
 MANIFEST = "distribution-manifest.json"
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?")
 HEX = re.compile(r"[a-f0-9]{64}")
@@ -30,6 +30,12 @@ def stem(version, target):
     return f"komodo-mcp-v{version}-{target}"
 
 
+def source_url(version):
+    if version.startswith("0."):
+        return f"https://github.com/{REPOSITORY}/releases/download/v{version}/{stem(version, 'source')}.tar.gz"
+    return f"https://github.com/{REPOSITORY}/tree/v{version}"
+
+
 def unique_object(pairs):
     result = {}
     for key, value in pairs:
@@ -51,15 +57,16 @@ def load_manifest(root: Path, *, revision: str, version: str, targets, run_id=No
     data = json.loads(path.read_bytes(), object_pairs_hook=unique_object)
     require(isinstance(data, dict) and set(data) == {"schema_version", "repository", "revision", "version",
             "run_id", "run_attempt", "files"}, "unexpected distribution manifest fields")
-    require(type(data["schema_version"]) is int and data["schema_version"] == 1
+    require(type(data["schema_version"]) is int and data["schema_version"] in (1, 2)
             and data["repository"] == REPOSITORY and data["revision"] == revision and data["version"] == version,
             "distribution manifest identity mismatch")
     for key, expected in (("run_id", run_id), ("run_attempt", run_attempt)):
         value = data[key]
         require(type(value) is int and value > 0 and
                 (expected is None or type(expected) is int and value == expected), f"wrong workflow {key}")
+    built_targets = set(TARGETS if data["schema_version"] == 1 else LINUX_TARGETS)
     entries = data["files"]
-    require(isinstance(entries, list) and len(entries) == 4 + len(TARGETS), "invalid artifact count")
+    require(isinstance(entries, list) and len(entries) == 4 + len(built_targets), "invalid artifact count")
     singletons = {"source":stem(version, "source")+".tar.gz", "checksums":"SHA256SUMS",
                   "license":"LICENSE", "notices":"THIRD-PARTY-NOTICES"}
     registered, found_targets, sums = set(), set(), {}
@@ -69,7 +76,7 @@ def load_manifest(root: Path, *, revision: str, version: str, targets, run_id=No
         keys = {"name","kind","bytes","sha256"}
         if kind == "native":
             target = entry.get("target")
-            require(target in TARGETS and target not in found_targets, "unexpected or duplicate native target")
+            require(target in built_targets and target not in found_targets, "unexpected or duplicate native target")
             found_targets.add(target)
             expected = stem(version, target)+".tar.gz"
             keys |= {"target", "executable_sha256"}
@@ -93,7 +100,7 @@ def load_manifest(root: Path, *, revision: str, version: str, targets, run_id=No
                 and sha256(file) == entry["sha256"], f"SHA-256 mismatch for {expected}")
         if kind != "checksums":
             sums[expected] = entry["sha256"]
-    require(set(singletons.values()) <= registered and found_targets == set(TARGETS) and required <= found_targets, "missing distribution files")
+    require(set(singletons.values()) <= registered and found_targets == built_targets and required <= found_targets, "missing distribution files")
     require({p.name for p in root.iterdir()} == registered | {MANIFEST}, "unexpected files in distribution bundle")
     contents = "".join(f"{value}  {name}\n" for name, value in sorted(sums.items()))
     require((root / "SHA256SUMS").read_bytes() == contents.encode("ascii"), "incorrect manifest checksum coverage")

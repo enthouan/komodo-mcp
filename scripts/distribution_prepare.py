@@ -14,7 +14,7 @@ import tomllib
 import urllib.error
 import urllib.request
 
-from distribution import MANIFEST, REPOSITORY, TARGETS, load_manifest, require, sha256, stem
+from distribution import MANIFEST, REPOSITORY, LINUX_TARGETS, load_manifest, require, sha256, stem
 from distribution_archive import archive, extract
 
 
@@ -120,7 +120,7 @@ def prepare(root, output, revision):
         toolchain_notices = bundle_toolchain(source/"third-party-sources")
         notices = ("komodo-mcp third-party notices\n\n"
                    f"Project: https://github.com/{REPOSITORY}/tree/{revision}\nVersion: {version}\n"
-                   f"Corresponding Source: {base}.tar.gz from this distribution.\n"
+                   f"Build instructions and pinned source inputs: https://github.com/{REPOSITORY}/blob/{revision}/docs/distribution.md\n"
                    "The source includes all locked registry packages, including optional and target-specific packages.\n\n"
                    + crate_notices(source) + "\n" + toolchain_notices.strip() + "\n")
         for local in (str(root), str(tmp), str(Path.home())):
@@ -140,7 +140,7 @@ def assemble(source, native, output, revision, version, run_id, run_attempt):
         file = output/name
         shutil.copyfile(source/name,file)
         files.append({"kind":kind,"name":name,"bytes":file.stat().st_size,"sha256":sha256(file)})
-    for target in TARGETS:
+    for target in LINUX_TARGETS:
         receipt = json.loads((native/(target+".json")).read_text())
         require(receipt["version"] == version and receipt["revision"] == revision and receipt["native"] is True
                 and receipt["mcp_version"] == version and receipt.get("source_sha256") == files[0]["sha256"],
@@ -153,9 +153,9 @@ def assemble(source, native, output, revision, version, run_id, run_attempt):
     sums = output/"SHA256SUMS"
     sums.write_text("".join(f"{entry['sha256']}  {entry['name']}\n" for entry in sorted(files,key=lambda e:e["name"])))
     files.append({"kind":"checksums","name":sums.name,"bytes":sums.stat().st_size,"sha256":sha256(sums)})
-    (output/MANIFEST).write_text(json.dumps({"schema_version":1,"repository":REPOSITORY,"revision":revision,
+    (output/MANIFEST).write_text(json.dumps({"schema_version":2,"repository":REPOSITORY,"revision":revision,
         "version":version,"run_id":run_id,"run_attempt":run_attempt,"files":files},indent=2)+"\n")
-    load_manifest(output, revision=revision,version=version,targets=TARGETS,run_id=run_id,run_attempt=run_attempt)
+    load_manifest(output, revision=revision,version=version,targets=LINUX_TARGETS,run_id=run_id,run_attempt=run_attempt)
 
 
 def main():

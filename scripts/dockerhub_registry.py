@@ -1,4 +1,4 @@
-"""Anonymous OCI graph inspection for the Docker Hub mirror."""
+"""Anonymous OCI graph inspection for Docker Hub publishing."""
 
 import hashlib
 import json
@@ -30,7 +30,7 @@ def repository_public():
     with request.urlopen(url, timeout=30) as response:
         item = json.load(response)
     check(item["namespace"] == "enthouan" and item["name"] == "komodo-mcp" and item["is_private"] is False,
-          "confirm the public Docker Hub repository before mirroring")
+          "confirm the public Docker Hub repository before publishing")
 
 
 class Reader:
@@ -43,7 +43,7 @@ class Reader:
         elif image == DESTINATION:
             self.host, self.service, self.auth = "registry-1.docker.io", "registry.docker.io", "https://auth.docker.io/token"
         else:
-            raise ValueError("unexpected mirror registry")
+            raise ValueError("unexpected registry for Docker Hub publishing")
         self.token = None
 
     def open(self, kind, reference):
@@ -119,7 +119,7 @@ def tag_digest(reader, tag):
         return None
 
 
-def graph(reader, identifier, version, revision):
+def graph(reader, identifier, version, revision, *, evidence_digest=None):
     """Verify the index, its descriptor closure and the attached OCI referrers, including their blobs."""
     roots = reader.manifest(identifier)
     check(describe(roots) == identifier, "index digest mismatch")
@@ -134,16 +134,41 @@ def graph(reader, identifier, version, revision):
             platforms[name] = item["digest"]
     check(set(platforms) == set(TARGETS) and len(set(platforms.values())) == len(TARGETS), "wrong Linux platforms")
 
+    by_digest = {value: key for key, value in platforms.items()}
+
+    def config_check(key, raw):
+        verify_config(json.loads(raw), version, revision, by_digest[key])
+
+    closure = manifest_closure(reader, roots, identifier, configs=by_digest, check_config=config_check,
+                               separate_evidence=evidence_digest)
+    return {"index_digest": identifier, "platforms": platforms, **closure}
+
+
+def evidence_graph(reader, identifier, index_digest):
+    raw = reader.manifest(identifier)
+    check(describe(raw) == identifier, "evidence digest differs from release")
+    artifact = json.loads(raw)
+    check(artifact["schemaVersion"] == 2 and artifact["mediaType"] == MANIFEST,
+          "expected release evidence manifest")
+    index = reader.manifest(index_digest)
+    check(describe(index) == index_digest and artifact.get("subject") == {
+        "mediaType": INDEX, "digest": index_digest, "size": len(index)}, "unexpected release evidence subject")
+    closure = manifest_closure(reader, raw, identifier, external_subject=(index_digest, len(index)))
+    return {"manifest_digest": identifier, **closure}
+
+
+def manifest_closure(reader, raw, identifier, *, configs=(), check_config=None,
+                     separate_evidence=None, external_subject=None):
+    """Hash every referenced manifest and blob, checking referrer subjects in both directions."""
     seen = {}
     blobs = set()
     refs = {}
     subjects = {}
-    by_digest = {value: key for key, value in platforms.items()}
 
     def walk(raw, key):
         if key in seen:
             return
-        check(len(seen) < 512, "oversized mirror graph")
+        check(len(seen) < 512, "oversized OCI graph")
         seen[key] = len(raw)
         node = json.loads(raw)
         if "subject" in node:
@@ -155,13 +180,16 @@ def graph(reader, identifier, version, revision):
             check(node["mediaType"] == MANIFEST and node["schemaVersion"] == 2, "unsupported child manifest")
             for pos, desc in enumerate([node["config"], *node["layers"]]):
                 blob_key = descriptor(desc, MAX_LAYER)
-                capture = pos == 0 and key in by_digest
+                capture = pos == 0 and key in configs
                 if capture or blob_key not in blobs:
                     data = reader.blob(desc, capture)
                     if capture:
-                        verify_config(json.loads(data), version, revision, by_digest[key])
+                        check_config(key, data)
                     blobs.add(blob_key)
         attachments = reader.referrers(key)
+        if key == identifier and separate_evidence is not None:
+            # The explicit evidence tag is independently walked even on registries that omit this edge.
+            attachments = [item for item in attachments if item["digest"] != separate_evidence]
         refs[key] = {item["digest"] for item in attachments}
         for desc in children + attachments:
             child, size = descriptor(desc, MAX_MANIFEST)
@@ -172,14 +200,15 @@ def graph(reader, identifier, version, revision):
             check(describe(data) == child and len(data) == size, "child manifest identity mismatch")
             walk(data, child)
 
-    walk(roots, identifier)
+    walk(raw, identifier)
     # Some registries additionally advertise in-index attestations through the referrers API.
     # The manifest bytes establish the subject relationship in both representations.
     for parent, attachments in refs.items():
         for child in attachments:
             check(subjects.get(child) == (parent, seen[parent]), "referrers API points at the wrong subject")
     for child, (parent, size) in subjects.items():
+        if child == identifier and (parent, size) == external_subject:
+            continue
         check(seen.get(parent) == size, "artifact subject is outside the verified graph")
         refs[parent].add(child)
-    return {"index_digest": identifier, "platforms": platforms,
-            "referrers": {key: sorted(values) for key, values in refs.items()}, "blob_count": len(blobs)}
+    return {"referrers": {key: sorted(values) for key, values in refs.items()}, "blob_count": len(blobs)}

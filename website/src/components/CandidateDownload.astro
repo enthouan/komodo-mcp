@@ -1,0 +1,22 @@
+---
+import { Code } from "@astrojs/starlight/components";
+import { INSTALL_IMAGE } from "../data/install.js";
+import { REVIEW_CANDIDATE as candidate } from "../data/installation-preview.js";
+import { REPOSITORY_URL } from "../data/repository.js";
+
+const acquire = `(
+  set -eu
+  gh run download ${candidate.containerRun} --repo enthouan/komodo-mcp --name komodo-mcp-oci-${candidate.revision}
+  printf '%s  %s\\n' ${candidate.archiveSha256} candidate.oci.tar > preview.sha256
+  if command -v sha256sum >/dev/null; then sha256sum -c preview.sha256; else shasum -a 256 -c preview.sha256; fi
+  docker image load --input candidate.oci.tar
+  docker image inspect ${INSTALL_IMAGE} >/dev/null
+)`;
+---
+<p>
+  In your private working directory, use a GitHub CLI login with Actions read access to download the
+  image from <a href={`${REPOSITORY_URL}/actions/runs/${candidate.containerRun}`}>the signed candidate build</a>.
+  Docker needs the containerd image store to load this multi-platform archive. Both
+  routes below use the loaded image by its index digest.
+</p>
+<Code lang="sh" title="Verify and load the preview image" code={acquire} />

@@ -9,9 +9,12 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import tomllib
+
+from distribution import source_url
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "enthouan/komodo-mcp"
@@ -66,25 +69,32 @@ def public_ref(version):
     return IMAGE + ":" + tag
 
 
-def source_url(version):
-    return (
-        f"https://github.com/{REPOSITORY}/releases/download/v{version}/komodo-mcp-v{version}-source.tar.gz"
-    )
-
-
 def listing(version):
-    page = f"https://github.com/{REPOSITORY}/releases/tag/v{version}"
-    description = (
-        f"GPL-3.0-or-later. [LICENSE, THIRD-PARTY-NOTICES and SHA256SUMS]({page}). "
-        f"[Corresponding Source]({source_url(version)})."
-    )
-    if len(description) > 512:
-        # GHCR caps the displayed description. All legal materials also travel in the image/source.
-        return f"GPL-3.0-or-later. LICENSE, THIRD-PARTY-NOTICES and SHA256SUMS accompany [Corresponding Source]({source_url(version)})."
-    return description
+    if not version.startswith("0."):
+        return f"GPL-3.0-or-later. See the [tagged source and build guide]({source_url(version)}/docs/distribution.md)."
+    return f"GPL-3.0-or-later. License and third-party notices accompany the [Corresponding Source]({source_url(version)})."
 
 
-def validate_receipt(receipt, *, revision, version):
+def validate_runtime(receipt):
+    runtime = receipt["runtime"]
+    check(isinstance(runtime, dict) and runtime.keys() == TARGETS.keys(), "missing platform runtime results")
+    for platform, result in runtime.items():
+        check(result == {
+            "platform": platform, "index": receipt["index_digest"],
+            "manifest": receipt["platforms"][platform]["manifest_digest"],
+            "revision": receipt["revision"], "version": receipt["version"],
+            "tools": ["get_stack", "list_stacks", "stack_diagnose"],
+            "stdio": {"read": "list_stacks", "eof": True, "removed": True},
+            "http": {"read": "list_stacks", "healthy": True, "missing_bearer": 401, "incorrect_bearer": 401},
+        }, f"incomplete or mismatched Docker stdio and Compose HTTP results for {platform}")
+        stdio, http = result["stdio"], result["http"]
+        check(stdio["eof"] is True and stdio["removed"] is True and http["healthy"] is True
+              and type(http["missing_bearer"]) is int and type(http["incorrect_bearer"]) is int,
+              f"invalid runtime observation types for {platform}")
+
+
+def validate_receipt(receipt, *, revision, version, allow_pending=False):
+    source_layout = isinstance(receipt, dict) and receipt.get("schema_version") == 2
     check(
         isinstance(receipt, dict)
         and set(receipt)
@@ -101,12 +111,13 @@ def validate_receipt(receipt, *, revision, version):
             "archive",
             "index_digest",
             "platforms",
-        },
+        } | ({"runtime", "source_sha256", "index_size"} if source_layout else set()),
         "invalid OCI receipt fields",
     )
     check(
         type(receipt["schema_version"]) is int
-        and receipt["schema_version"] == 1
+        and receipt["schema_version"] in (1, 2)
+        and (source_layout or version.startswith("0."))
         and receipt["repository"] == REPOSITORY,
         "unexpected OCI receipt schema or repository",
     )
@@ -158,6 +169,11 @@ def validate_receipt(receipt, *, revision, version):
             "invalid OCI platform identity",
         )
     check(len({p["manifest_digest"] for p in platforms.values()}) == 2, "duplicate platform manifest")
+    if source_layout:
+        check(hexsha(receipt["source_sha256"]) and type(receipt["index_size"]) is int
+              and 0 < receipt["index_size"] <= 2**20, "invalid source or index identity")
+        if not (allow_pending and receipt["runtime"] == {}):
+            validate_runtime(receipt)
     return receipt
 
 
@@ -238,7 +254,7 @@ def check_attestation_manifest(manifest, platform):
           "attached BuildKit artifact must use the OCI empty JSON config")
 
 
-def verify_config(config, version, revision, platform):
+def verify_config(config, version, revision, platform, *, source_layout=False):
     expected = {
         "org.opencontainers.image.version": version,
         "org.opencontainers.image.revision": revision,
@@ -263,11 +279,13 @@ def verify_config(config, version, revision, platform):
         "unexpected baked-in environment or CA location",
     )
     # OCI config readers may omit Docker's healthcheck extension. Compose carries the same exec-form check.
-    if "Healthcheck" in c:
+    if source_layout or not version.startswith("0."):
+        check("Healthcheck" not in c, "the HTTP healthcheck belongs in Compose only")
+    elif "Healthcheck" in c:
         check(c["Healthcheck"].get("Test") == ["CMD", EXE, "--healthcheck"], "unexpected image healthcheck")
 
 
-def inspect_archive(path, *, version, revision, expected_files=None, expected_legal=None):
+def inspect_archive(path, *, version, revision, expected_files=None, expected_legal=None, source_layout=False):
     """Return the verified image descriptor chain and hashes of the installed native bytes."""
     with tarfile.open(path, "r:") as archive:
         entries = tar_members(archive)
@@ -301,7 +319,7 @@ def inspect_archive(path, *, version, revision, expected_files=None, expected_le
             "OCI index lacks matching source URL",
         )
         outputs = {}
-        platforms, attestations = index_children(index, require_attestations=not version.startswith("0."))
+        platforms, attestations = index_children(index, require_attestations=source_layout or not version.startswith("0."))
         for platform in platforms.values():
             subject = platform["digest"]
             if subject not in attestations:
@@ -322,7 +340,7 @@ def inspect_archive(path, *, version, revision, expected_files=None, expected_le
                 "invalid image manifest",
             )
             config = json.loads(blob(manifest["config"], CONFIG, 2**20))
-            verify_config(config, version, revision, platform)
+            verify_config(config, version, revision, platform, source_layout=source_layout)
             diff_ids = []
             files = {}
             for layer in manifest["layers"]:
@@ -391,7 +409,7 @@ def inspect_archive(path, *, version, revision, expected_files=None, expected_le
                 "config_digest": manifest["config"]["digest"],
                 "executable_sha256": files[EXE],
             }
-        return named["digest"], outputs
+        return named, outputs
 
 
 def distribution_files(distribution, revision, version):
@@ -423,9 +441,16 @@ def load_candidate(root, *, revision, version, distribution):
     )
     legal = {f["name"]: f["sha256"] for f in distribution["files"] if f["kind"] in {"license", "notices"}}
     check(set(legal) == {"LICENSE", "THIRD-PARTY-NOTICES"}, "missing verified distribution legal files")
-    index, platforms = inspect_archive(archive, version=version, revision=revision, expected_legal=legal)
+    source_layout = receipt["schema_version"] == 2
+    check(distribution.get("schema_version", 1) == receipt["schema_version"], "source and OCI schemas differ")
+    index, platforms = inspect_archive(archive, version=version, revision=revision, expected_legal=legal,
+                                       source_layout=source_layout)
+    if source_layout:
+        sources = [f["sha256"] for f in distribution["files"] if f["kind"] == "source"]
+        check(sources == [receipt["source_sha256"]] and index["size"] == receipt["index_size"],
+              "candidate source archive or image index size differs")
     check(
-        index == receipt["index_digest"] and platforms == receipt["platforms"],
+        index["digest"] == receipt["index_digest"] and platforms == receipt["platforms"],
         "candidate contents differ from receipt",
     )
     natives = distribution_files(distribution, revision, version)
@@ -475,9 +500,10 @@ def build_context(context, directory, distribution):
             )
         for name in ("LICENSE", "NOTICE"):
             (docs / "ca" / name).write_bytes(ca[name])
-        (docs / "SOURCE.txt").write_text(
-            "Matching Corresponding Source and build instructions\n" + source_url(version) + "\n"
-        )
+        access = f"Matching source\n{source_url(version)}\n"
+        if not version.startswith("0."):
+            access += f"Build instructions and pinned inputs\n{source_url(version)}/docs/distribution.md\n"
+        (docs / "SOURCE.txt").write_text(access)
         expected[platform] = {
             DOCS + "/" + p.relative_to(docs).as_posix(): sha_file(p) for p in docs.rglob("*") if p.is_file()
         }
@@ -535,9 +561,12 @@ def assemble(args):
             check=True,
             timeout=600,
         )
-    index, platforms = inspect_archive(archive, version=version, revision=revision, expected_files=expected)
+    index, platforms = inspect_archive(archive, version=version, revision=revision, expected_files=expected, source_layout=True)
     receipt = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "runtime": {},
+        "source_sha256": next(f["sha256"] for f in source["files"] if f["kind"] == "source"),
+        "index_size": index["size"],
         "repository": REPOSITORY,
         "revision": revision,
         "version": version,
@@ -547,10 +576,10 @@ def assemble(args):
         "image": public_ref(version),
         "source_url": source_url(version),
         "archive": {"name": ARCHIVE, "bytes": archive.stat().st_size, "sha256": sha_file(archive)},
-        "index_digest": index,
+        "index_digest": index["digest"],
         "platforms": platforms,
     }
-    validate_receipt(receipt, revision=revision, version=version)
+    validate_receipt(receipt, revision=revision, version=version, allow_pending=True)
     (output / RECEIPT).write_text(json.dumps(receipt, indent=2) + "\n")
 
 
@@ -576,7 +605,26 @@ def publish_candidate(root, *, receipt):
     return promote(candidate, receipt)
 
 
-if __name__ == "__main__":
+def record_runtime(candidate, results):
+    path = candidate / RECEIPT
+    receipt = json.loads(path.read_bytes())
+    validate_receipt(receipt, version=receipt["version"], revision=receipt["revision"], allow_pending=True)
+    check(receipt["schema_version"] == 2, "runtime evidence requires the source-image candidate")
+    measured = {platform: json.loads((results / (platform.replace("/", "-") + ".json")).read_bytes())
+                for platform in TARGETS}
+    check(not receipt["runtime"] or receipt["runtime"] == measured, "recorded runtime results changed")
+    receipt["runtime"] = measured
+    validate_runtime(receipt)
+    path.write_text(json.dumps(receipt, indent=2) + "\n")
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["record-runtime"]:
+    parser = argparse.ArgumentParser(description="Bind the two native runners' transport results to the tested OCI image.")
+    parser.add_argument("--candidate", type=Path, required=True)
+    parser.add_argument("--results", type=Path, required=True)
+    arguments = parser.parse_args(sys.argv[2:])
+    record_runtime(arguments.candidate, arguments.results)
+elif __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--distribution-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)

@@ -107,6 +107,25 @@ html[data-has-hero] .card-grid:first-of-type > .card:first-child {
   --sl-card-bg: var(--sl-color-accent-low);
 }
 
+html[data-has-hero] :is(.card .title, .starlight-aside__title, .sl-link-button) {
+  overflow-wrap: anywhere;
+}
+
+html[data-has-hero] .sl-link-button {
+  max-inline-size: 100%;
+}
+
+html[data-has-hero] :is(.card, .starlight-aside) {
+  container-type: inline-size;
+}
+
+@container (max-width: 10rem) {
+  html[data-has-hero] :is(.card .title, .starlight-aside__title) {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
 .sl-link-card a[data-client-icon="claude"],
 [data-client-setups] [role="tab"][data-client-icon="claude"] {
   --client-card-icon: var(--client-icon-claude);
@@ -140,7 +159,6 @@ html[data-has-hero] .card-grid:first-of-type > .card:first-child {
 [data-client-setups] [role="tab"] {
   gap: 0.375rem;
   padding-inline: 0.625rem;
-  white-space: nowrap;
 }
 
 .sl-link-card a[data-client-icon] .title::before,
@@ -198,15 +216,6 @@ html[data-has-hero] .card-grid:first-of-type > .card:first-child {
   display: block;
   width: 100%;
   height: auto;
-}
-
-.install-methods {
-  margin-block: 1.5rem 1.75rem;
-}
-
-.install-method > p {
-  color: var(--sl-color-gray-2);
-  font-size: var(--sl-text-sm);
 }
 
 .legacy-anchor {

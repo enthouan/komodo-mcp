@@ -3,7 +3,9 @@ import copy
 import hashlib
 import io
 import json
+import contextlib
 from pathlib import Path
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -99,23 +101,24 @@ class PackageTests(unittest.TestCase):
         self.spec = expected(version)
         self.writes = []
         self.git = Repository(self.writes)
+        schema = 2 if artifacts.stable_evidence.required(version) else 1
         files = {name: {"name": name, "kind": kind, "sha256": hashlib.sha256(name.encode()).hexdigest(),
-                        "bytes": len(name)} for name, kind in artifacts.asset_names(version).items()}
-        for target in artifacts.TARGETS:
+                        "bytes": len(name)} for name, kind in artifacts.candidate_names(version, schema).items()}
+        for target in (artifacts.LINUX_TARGETS if schema == 2 else artifacts.TARGETS):
             name = artifacts.stem(version, target) + ".tar.gz"
             files[name].update(target=target, executable_sha256=files[name]["sha256"])
-        self.hub = Hub(files, self.writes)
+        self.hub = Hub({n: files[n] for n in artifacts.asset_names(version)}, self.writes)
         self.registry = Mock()
         self.image = None
         self.public = True
         self.source = f"komodo-mcp-v{version}-source.tar.gz"
         self.registry.read_published.side_effect = self.read_image
         self.registry.publish_candidate.side_effect = self.publish_image
-        ids = {"schema_version": 1, "repository": release.REPO, "revision": REVISION, "version": version,
+        ids = {"schema_version": schema, "repository": release.REPO, "revision": REVISION, "version": version,
                "run_id": 71, "run_attempt": 1}
         self.identity = {"distribution": {**ids, "files": list(files.values())},
             "container": {**ids, "image": f"ghcr.io/{release.REPO}:v{version.replace('+', '_')}",
-                          "source_url": artifacts.download_url(version, self.source)},
+                          "source_url": artifacts.source_url(version)},
             "native_run": {"run_id": 71, "run_attempt": 1, "artifact_id": 11, "artifact_digest": "sha256:"+"a"*64,
                            "workflow": ".github/workflows/native-distribution.yml"},
             "oci_run": {"run_id": 71, "run_attempt": 1, "artifact_id": 12, "artifact_digest": "sha256:"+"b"*64,
@@ -125,6 +128,26 @@ class PackageTests(unittest.TestCase):
             platform: {"target": target, "executable_sha256": files[artifacts.stem(version, target)+".tar.gz"]["sha256"]}
             for platform, target in [("linux/amd64", "x86_64-unknown-linux-musl"),
                                      ("linux/arm64", "aarch64-unknown-linux-musl")]}
+        if schema == 2:
+            oci = self.identity["container"]
+            oci.update(source_sha256=files[self.source]["sha256"], index_digest="sha256:" + "c" * 64,
+                       index_size=256, archive={"name": "candidate.oci.tar", "bytes": 1024, "sha256": "7" * 64})
+            oci["runtime"] = {}
+            for index, (platform, record) in enumerate(oci["platforms"].items(), start=1):
+                record.update(manifest_digest="sha256:" + str(index) * 64, config_digest="sha256:" + "d" * 64)
+                oci["runtime"][platform] = {
+                    "version": version, "platform": platform, "manifest": record["manifest_digest"],
+                    "revision": REVISION, "index": oci["index_digest"],
+                    "tools": ["get_stack", "list_stacks", "stack_diagnose"],
+                    "stdio": {"read": "list_stacks", "eof": True, "removed": True},
+                    "http": {"read": "list_stacks", "healthy": True, "missing_bearer": 401, "incorrect_bearer": 401}}
+            self.identity["stable_evidence"] = {}
+            for scope in artifacts.stable_evidence.WORKFLOWS:
+                record = {"run": self.identity[scope + "_run"] | {"artifact_id": 98}, "files": []}
+                for name in artifacts.stable_evidence.names(scope):
+                    record["files"].append({"name": name, "bytes": len(name),
+                                            "sha256": hashlib.sha256(name.encode()).hexdigest()})
+                self.identity["stable_evidence"][scope] = record
         self.registry.validate_receipt.side_effect = lambda doc, **kw: doc
         self.packages = artifacts.Packages(self.identity, self.registry, Path("/native"), Path("/oci"))
         self.evidence = None
@@ -151,10 +174,10 @@ class PackageTests(unittest.TestCase):
     def save(self, state):
         self.evidence = copy.deepcopy(state)
 
-    def run_helper(self, publish=True, previous=None):
+    def run_helper(self, publish=True, previous=None, **options):
         with patch.object(release, "verify_public_source", wraps=self.check_source):
             return release.reconcile_packages(self.git, self.hub, self.spec, REVISION, self.packages, previous,
-                                              publish=publish, save=self.save, sleep=lambda _: None)
+                                              publish=publish, save=self.save, sleep=lambda _: None, **options)
 
     def test_publication_order_and_idempotent_same_receipt(self):
         result = self.run_helper()
@@ -365,6 +388,136 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(self.writes, [])
 
 
+class SourceImageTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = PackageTests()
+        self.fixture.setup_release("1.0.0")
+        self.remote_digest = None
+        self.manifest_digest = "sha256:" + "e" * 64
+        self.provenance = {"native": {"subjects": {self.fixture.source: self.fixture.identity["container"]["source_sha256"]}},
+                           "oci": {"subjects": {"ghcr.io/" + release.REPO: "c" * 64}},
+                           "manifest_digest": self.manifest_digest}
+        context = contextlib.ExitStack()
+        self.addCleanup(context.close)
+        def check_tag(release_item, revision):
+            self.assertEqual(revision, REVISION)
+            self.assertEqual(release_item["tag_name"], "v1.0.0")
+            self.fixture.source_read = True
+            return {"zipball": "fixture zip", "tarball": "fixture tar"}
+        self.snapshots = context.enter_context(patch.object(release, "verify_tag_sources", side_effect=check_tag))
+        self.preflight = context.enter_context(patch.object(release.public_evidence, "preflight",
+                                                            side_effect=lambda identity: self.remote_digest))
+        self.publish = context.enter_context(patch.object(release.public_evidence, "publish", side_effect=self.store))
+        self.verify = context.enter_context(patch.object(release.public_evidence, "verify_public",
+                                                         return_value=self.provenance))
+
+    def store(self, identity, paths):
+        self.assertEqual(identity, self.fixture.identity)
+        self.assertEqual(set(paths), {name for scope in ("native", "oci")
+                                      for name in artifacts.stable_evidence.names(scope)})
+        self.assertIsNotNone(self.fixture.image)
+        self.remote_digest = self.manifest_digest
+        return self.remote_digest
+
+    def test_zero_uploads_deterministic_notes_and_verification_without_actions(self):
+        f = self.fixture
+        result = f.run_helper()
+        self.assertEqual(result["schema"], "komodo-release-publication/v5")
+        self.assertEqual(result["assets"], {})
+        self.assertEqual(set(result["source_archives"]), {"zipball", "tarball"})
+        self.assertEqual(f.writes, ["tag", "push", "draft", "publish", "image"])
+        self.assertEqual(result["changelog_notes_sha256"], f.spec["notes_sha256"])
+        body = f.hub.items[0]["body"]
+        self.assertEqual(result["notes_sha256"], hashlib.sha256(body.encode()).hexdigest())
+        self.assertIn("sha256:" + "c" * 64, body)
+        self.assertIn("### Installation", body)
+        self.assertIn("docker pull ghcr.io/enthouan/komodo-mcp:v1.0.0", body)
+        self.assertIn("### Verification", body)
+        self.assertIn("/tree/v1.0.0", body)
+        self.assertNotIn("hub.docker.com", body)
+        self.assertIn("https://komodo-mcp.com/docs/stable-verification/", body)
+        self.assertIn("/blob/" + REVISION + "/docs/stable-verification.md", body)
+        self.assertEqual(result["evidence_manifest_digest"], self.remote_digest)
+        self.assertEqual(result["verified_provenance"], self.provenance)
+        writes = f.writes.copy()
+        with patch.object(artifacts, "acquire", side_effect=AssertionError("Actions retention expired")):
+            f.packages = artifacts.Packages.from_receipt(result["package_identity"], REVISION, "1.0.0")
+            f.packages.registry = f.registry
+            f.run_helper(False, result)
+        self.assertEqual(f.writes, writes)
+        self.publish.assert_called_once()
+        self.assertEqual(self.verify.call_count, 2)
+
+    def test_planned_mirror_survives_recovery_and_pending_status_is_conditional(self):
+        f = self.fixture
+        result = f.run_helper(dockerhub_mirror=True)
+        self.assertEqual(result["dockerhub_status_at_publication"], "pending")
+        self.assertIn("[Installation guide](https://komodo-mcp.com/getting-started/) · "
+                      "[Docker Hub](https://hub.docker.com/r/enthouan/komodo-mcp)", f.hub.items[0]["body"])
+        self.assertIn("docker.io/enthouan/komodo-mcp:1.0.0", f.hub.items[0]["body"])
+        self.assertEqual(f.run_helper(False, result)["notes_sha256"], result["notes_sha256"])
+
+    def test_missing_snapshot_blocks_image_and_resumes_with_original_identities(self):
+        f = self.fixture
+        original = self.snapshots.side_effect
+        self.snapshots.side_effect = release.CommandError("tag snapshot missing")
+        with self.assertRaisesRegex(release.ReleaseError, "snapshot missing"):
+            f.run_helper()
+        original_id = f.evidence["release_id"]
+        self.assertNotIn("image", f.writes)
+        self.snapshots.side_effect = original
+        self.publish.side_effect = OSError("lost evidence publication")
+        with self.assertRaisesRegex(OSError, "lost evidence"):
+            f.run_helper(previous=f.evidence)
+        self.assertEqual(f.evidence["release_id"], original_id)
+        public_source = f.evidence["assets"].copy()
+        writes = f.writes.copy()
+        self.publish.side_effect = self.store
+        resumed = f.run_helper(previous=f.evidence)
+        self.assertEqual(resumed["assets"], public_source)
+        self.assertEqual(f.writes, writes)
+        f.run_helper(previous=resumed)
+        self.assertEqual(self.publish.call_count, 2)
+
+    def test_conflicting_evidence_or_extra_asset_never_overwrites(self):
+        f = self.fixture
+        self.preflight.side_effect = ValueError("conflicting immutable evidence")
+        with self.assertRaisesRegex(ValueError, "conflicting immutable"):
+            f.run_helper()
+        self.assertEqual(f.writes, [])
+        self.preflight.side_effect = lambda identity: self.remote_digest
+        result = f.run_helper()
+        writes = f.writes.copy()
+        f.hub.assets_by_name["LICENSE"] = {"name": "LICENSE", "id": 999}
+        with self.assertRaisesRegex(release.ReleaseError, "unexpected"):
+            f.run_helper(previous=result)
+        del f.hub.assets_by_name["LICENSE"]
+        self.remote_digest = None
+        with self.assertRaisesRegex(release.ReleaseError, "evidence manifest disappeared"):
+            f.run_helper(previous=result)
+        self.assertEqual(f.writes, writes)
+
+    def test_source_matrix_and_version_boundary(self):
+        f = self.fixture
+        identity = f.identity
+        artifacts.Packages.from_receipt(identity, REVISION, "1.0.0")
+        for attack in ("source", "platform", "runtime", "boolean", "schema"):
+            changed = copy.deepcopy(identity)
+            oci = changed["container"]
+            if attack == "source":
+                oci["source_sha256"] = "f" * 64
+            elif attack == "platform":
+                oci["platforms"]["linux/amd64"]["manifest_digest"] = "sha256:" + "e" * 64
+            elif attack == "runtime":
+                del oci["runtime"]["linux/arm64"]["http"]
+            elif attack == "boolean":
+                oci["runtime"]["linux/amd64"]["stdio"]["removed"] = 1
+            else:
+                changed["distribution"]["schema_version"] = 1
+            with self.subTest(attack=attack), self.assertRaises((release.ReleaseError, ValueError)):
+                artifacts.Packages.from_receipt(changed, REVISION, "1.0.0")
+
+
 class AcquisitionTests(unittest.TestCase):
     def test_authenticate_run_and_exact_immutable_zip_before_unpacking(self):
         api = Mock()
@@ -448,6 +601,34 @@ class AcquisitionTests(unittest.TestCase):
             adapter.load_candidate.return_value = {**oci_doc, "run_attempt": 1}
             with tempfile.TemporaryDirectory() as scratch, self.assertRaisesRegex(release.ReleaseError, "run attempt"):
                 artifacts.Packages.download(Mock(), Path(scratch), revision, version, 25, 26)
+
+    def test_automatic_downloads_pin_revision_and_reject_missing_or_substituted_archives(self):
+        release = {"tag_name": "v1.2.0+build",
+                   **{kind + "_url": f"https://api.github.com/repos/{artifacts.REPO}/{kind}/v1.2.0%2Bbuild"
+                      for kind in ("zipball", "tarball")}}
+        def archive_bytes(kind, revision):
+            output = io.BytesIO()
+            if kind == "zipball":
+                with zipfile.ZipFile(output, "w") as file:
+                    file.comment = revision.encode()
+                    file.writestr("tree/Cargo.lock", b"locked")
+            else:
+                with tarfile.open(fileobj=output, mode="w:gz", pax_headers={"comment": revision}) as file:
+                    file.addfile(tarfile.TarInfo("tree/Cargo.lock"))
+            return output.getvalue()
+        for wrong in (None, "zipball", "tarball"):
+            def serve(request, timeout):
+                kind = next(k for k in ("zipball", "tarball") if request.full_url == release[k + "_url"])
+                self.assertNotIn("Authorization", dict(request.header_items()))
+                return io.BytesIO(archive_bytes(kind, "0" * 40 if kind == wrong else REVISION))
+            with self.subTest(wrong=wrong), patch.object(artifacts.urllib.request, "urlopen", side_effect=serve):
+                if wrong:
+                    with self.assertRaisesRegex(artifacts.ReleaseError, "tagged commit"):
+                        artifacts.verify_tag_sources(release, REVISION)
+                else:
+                    self.assertEqual(set(artifacts.verify_tag_sources(release, REVISION)), {"tarball", "zipball"})
+        with self.assertRaisesRegex(artifacts.ReleaseError, "unexpected zipball URL"):
+            artifacts.verify_tag_sources({**release, "zipball_url": "https://example.org/snapshot"}, REVISION)
 
     def test_public_source_download_matches_actual_bytes_and_carries_no_auth(self):
         value = b"synthetic corresponding source"

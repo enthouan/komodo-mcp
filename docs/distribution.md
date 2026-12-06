@@ -1,6 +1,36 @@
-# Native binaries and matching source
+# Corresponding Source and historical native packages
 
-Each distribution contains one archive per exercised native target, a matching source archive, `SHA256SUMS`, `LICENSE` and `THIRD-PARTY-NOTICES`. The native filename is `komodo-mcp-v<VERSION>-<TARGET>.tar.gz`. The source filename is `komodo-mcp-v<VERSION>-source.tar.gz`. Each archive extracts into a directory with the same name as the archive minus `.tar.gz`.
+A v1 release has zero uploaded GitHub assets. GitHub provides `Source code (zip)` and `Source code (tar.gz)` for the exact tag. Docker stdio and Compose run the same Linux image; its labels, notices and release notes identify the matching source tag and commit. Use the [signed verification record](stable-verification.md) to check the image and build inputs.
+
+For a new installation, follow the [Docker stdio and Compose guide](https://komodo-mcp.com/getting-started/).
+
+## Build from tagged source
+
+Download either automatic source archive from the release and extract it into an empty directory, or clone its exact tag. Install the Rust toolchain selected by `rust-toolchain.toml` and the native build tools for your host. From the source root, run:
+
+```sh
+cargo build --locked --release --bin komodo-mcp
+cargo run --locked --example stacks_on_server -- ./target/release/komodo-mcp
+```
+
+The first build fetches the pinned dependencies over the network. The fixture starts the compiled executable over stdio, checks the MCP protocol and reads synthetic inventory. Configure the resulting executable using [Build and launch](reference/building.md#build-and-launch). No Git metadata is needed when building an extracted source archive.
+
+### Recreate the image's source inputs and notices
+
+The exact tag includes the lockfile, patches, runtime and CA source pins, and the scripts used to prepare the image's build inputs. To retrieve those dependencies and generate `THIRD-PARTY-NOTICES`, clone that tag and run the preparation script with Python 3.11+, Git and the pinned Rust toolchain available. Set `version` to the selected release and use a new output directory.
+
+```sh
+git clone --branch "v$version" --depth 1 https://github.com/enthouan/komodo-mcp.git verified-source
+cd verified-source
+python3 scripts/distribution_prepare.py source \
+  --revision "$(git rev-parse HEAD)" --output ../komodo-source-inputs
+```
+
+The generated input archive includes the locked crate sources, native runtime and CA sources, notices and distribution build instructions. The image also contains its matching notices under `/usr/share/doc/komodo-mcp/`. These generated inputs are used internally by the image workflows; users download the ordinary tagged source from the GitHub Release.
+
+## Historical native packages
+
+Each archived v0.8/v0.9 distribution contains one archive per exercised native target, a matching source archive, `SHA256SUMS`, `LICENSE` and `THIRD-PARTY-NOTICES`. The native filename is `komodo-mcp-v<VERSION>-<TARGET>.tar.gz`. The source filename is `komodo-mcp-v<VERSION>-source.tar.gz`. Each archive extracts into a directory with the same name as the archive minus `.tar.gz`.
 
 | OS | Processor | Rust target | System requirements |
 | --- | --- | --- | --- |
@@ -35,14 +65,17 @@ Configure the MCP client to launch the extracted `komodo-mcp` executable by abso
 
 ## Rebuild from the source archive
 
+This section applies to the uploaded source bundles in historical v0.8/v0.9 releases.
+
 The source includes the exact Git tree, `Cargo.lock`, every locked registry dependency, applicable patches, build and install instructions, and the pinned sources of bundled runtime components. OpenSSL, AWS-LC and other native crate sources ship inside `vendor/`. `third-party-sources/` contains toolchain runtime sources, patches, the matching CA materials and supplemental crate license records. `DISTRIBUTION-INFO.json` identifies the source revision. The archive-root `.cargo/config.toml` directs Cargo to the included dependencies.
 
 Install Python 3.11+, the Rust version in `rust-toolchain.toml` (currently 1.99.1), and the matching Rust target before going offline. Building requires a C/C++ toolchain, Perl 5, CMake and Make. Linux additionally needs native `musl-gcc`, `readelf` and the native development tools (on Ubuntu 24.04, `build-essential musl-tools binutils cmake ninja-build perl`). On macOS, install Xcode Command Line Tools and CMake. Allow the compiler to execute programs and the smoke test to bind loopback on the build host.
 
-Verify the source archive against its own entry in the same `SHA256SUMS`, using the procedure above with `archive="komodo-mcp-v$version-source.tar.gz"`. Then extract it to a fresh directory and run the following with the target and version set as above.
+Check the source archive against the matching entry in its release's `SHA256SUMS`. Set `version` and `target` for your build, then extract into an empty directory and follow the instructions from the archive.
 
 ```sh
 rustup target add --toolchain 1.99.1 "$target"
+tar -xzf "komodo-mcp-v$version-source.tar.gz"
 cd "komodo-mcp-v$version-source"
 python3 scripts/distribution_build.py --target "$target" --output ../rebuilt
 ```
@@ -51,8 +84,10 @@ The build script checks the native OS and CPU, compiles with Cargo's frozen offl
 
 ## Candidate and release identities
 
-The read-only **Native distribution** workflow builds the exact pull-request head or main commit. Its full run uses ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel and macos-15. The container build consumes the verified Linux executables from the complete, same-commit native distribution. Each run first creates a single matching source archive. Its native jobs independently rebuild directly from that archive on their respective processors. Only successful extracted-binary checks feed the assembled candidate.
+The current **Native distribution** workflow produces a vendored source input and two internal Linux inputs from the exact pull-request head or main commit. Its source input includes the license, notices, build instructions and vendored dependencies. These Actions artifacts are separate from the GitHub Release's two automatic source downloads.
 
-The Actions artifact name is `komodo-mcp-distribution-<full-commit>`. Its internal `distribution-manifest.json` records repository, source commit, Cargo version, Actions run ID and attempt, filename, byte count, SHA-256 and native executable SHA-256. Darwin entries also record the minimum OS version actually embedded in the executable. Obtain the artifact from the expected workflow, commit and run. A pre-release candidate carries the Cargo version that was built and is distinguished by that commit and run. Candidates are available to authorized workflow readers during retention. Published binaries, notices, checksums and Corresponding Source are release assets retained with the applicable version. Manual publication and recovery use the repository's release helper.
+The amd64 and arm64 jobs each rebuild the same archive in a network namespace with only loopback available and an empty Cargo cache. They launch the resulting executable, read fixture inventory and check clean shutdown. The container build consumes both Linux executables from the verified same-commit workflow run.
 
-For releases starting at v1.0.0, follow [Verify a stable release](stable-verification.md) to authenticate an archive, its SBOM and the exact source revision.
+The Actions artifact `komodo-mcp-distribution-<full-commit>` includes the source archive and internal image inputs. Its manifest records the repository, commit, version, workflow run and attempt, filenames, sizes and hashes. The container receipt identifies that immutable input artifact and records the tested image digest and both platform results. Both workflows can produce pre-cut candidates at the previous Cargo version. Use the exact commit and run IDs for a handoff.
+
+For releases starting at v1.0.0, follow [Verify a stable release](stable-verification.md) to authenticate the image, its build-input inventories and the exact source revision. The publisher also checks both automatic GitHub downloads against that revision and requires zero uploaded assets.

@@ -72,9 +72,12 @@ export function monitorBrowserProblems(
     problems.push({ kind: "page", message: error.message });
   });
   page.on("requestfailed", (request) => {
+    // Chromium cancels a speculative fetch when a click starts the real navigation.
+    const failure = request.failure()?.errorText;
+    if (failure === "net::ERR_ABORTED" && request.headers()["sec-purpose"] === "prefetch") return;
     problems.push({
       kind: "request",
-      message: `${request.method()} ${request.url()}: ${request.failure()?.errorText ?? "failed"}`,
+      message: `${request.method()} ${request.url()}: ${failure ?? "failed"}`,
     });
   });
   page.on("response", (response) => {

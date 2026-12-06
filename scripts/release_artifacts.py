@@ -6,13 +6,15 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
 
-from distribution import REPOSITORY as REPO, TARGETS, load_manifest, sha256, stem
+from distribution import REPOSITORY as REPO, TARGETS, LINUX_TARGETS, load_manifest, sha256, source_url, stem
+import public_evidence
 import stable_evidence
 
 
@@ -29,10 +31,18 @@ def require(condition, message):
         raise ReleaseError(message)
 
 
-def asset_names(version):
-    return {**{stem(version, target) + ".tar.gz": "native" for target in TARGETS},
+def candidate_names(version, schema_version):
+    """The CI bundle includes internal files used to verify the image build."""
+    targets = LINUX_TARGETS if schema_version == 2 else TARGETS
+    return {**{stem(version, target) + ".tar.gz": "native" for target in targets},
             stem(version, "source") + ".tar.gz": "source", "SHA256SUMS": "checksums",
             "LICENSE": "license", "THIRD-PARTY-NOTICES": "notices"}
+
+
+def asset_names(version):
+    if stable_evidence.required(version):
+        return {}
+    return candidate_names(version, 1)
 
 
 def download_url(version, name):
@@ -126,47 +136,49 @@ class Packages:
 
     @property
     def files(self):
-        evidence = self.identity.get("stable_evidence", {})
-        files = list(self.identity["distribution"]["files"])
-        for scope in evidence.values():
-            files.extend(scope["files"])
-        return files
+        manifest = self.identity["distribution"]
+        expected = asset_names(manifest["version"])
+        return [file for file in manifest["files"] if file["name"] in expected]
 
     def upload_path(self, name):
-        for scope in self.identity.get("stable_evidence", {}):
-            if name in stable_evidence.names(scope):
-                return self.native_dir.parent / (scope + "-evidence") / name
         return self.native_dir / name
 
+    def evidence_paths(self):
+        return {name: self.native_dir.parent / (scope + "-evidence") / name
+                for scope in stable_evidence.WORKFLOWS for name in stable_evidence.names(scope)}
+
     @classmethod
-    def download(cls, github, root, revision, version, native_run, oci_run):
+    def download(cls, github, root, revision, version, native_run, oci_run, *, rehearsal=False):
+        schema = 2 if rehearsal or stable_evidence.required(version) else 1
         registry = container_api()
         native = root / "native"
         oci = root / "oci"
         native_run = acquire(github, native, revision, native_run, "native-distribution",
                              f"komodo-mcp-distribution-{revision}",
-                             set(asset_names(version)) | {"distribution-manifest.json"})
+                             set(candidate_names(version, schema)) | {"distribution-manifest.json"})
         oci_run = acquire(github, oci, revision, oci_run, "container-distribution",
                           f"komodo-mcp-oci-{revision}", {"candidate.oci.tar", "oci-receipt.json"})
-        manifest = load_manifest(native, revision=revision, version=version, targets=TARGETS,
+        targets = LINUX_TARGETS if schema == 2 else TARGETS
+        manifest = load_manifest(native, revision=revision, version=version, targets=targets,
                                  run_id=native_run["run_id"], run_attempt=native_run["run_attempt"])
         receipt = registry.load_candidate(oci, revision=revision, version=version, distribution=manifest)
         identity = {"native_run": native_run, "oci_run": oci_run, "distribution": manifest, "container": receipt}
-        if stable_evidence.required(version):
+        if schema == 2:
             identity["stable_evidence"] = {}
             for scope, record, run in (("native", manifest, native_run), ("oci", receipt, oci_run)):
                 directory = root / (scope + "-evidence")
                 names = stable_evidence.names(scope)
                 action = acquire(github, directory, revision, run["run_id"], stable_evidence.WORKFLOWS[scope],
                                  f"komodo-mcp-evidence-{scope}-{revision}-{run['run_attempt']}", set(names))
+                source = stable_evidence.source_material(manifest) if scope == "oci" else None
                 stable_evidence.verify(scope, directory, version, revision, stable_evidence.subjects(scope, record),
-                                       run=run)
+                                       run=run, source=source)
                 files = []
                 for name in names:
                     path = directory / name
                     files.append({"name": name, "bytes": path.stat().st_size, "sha256": sha256(path)})
                 identity["stable_evidence"][scope] = {"run": action, "files": files}
-        cls.check_identity(identity, revision, version)
+        cls.check_identity(identity, revision, version, rehearsal=rehearsal)
         return cls(identity, registry, native, oci)
 
     @classmethod
@@ -182,11 +194,13 @@ class Packages:
         return cls(identity, registry)
 
     @staticmethod
-    def check_identity(identity, revision, version):
+    def check_identity(identity, revision, version, *, rehearsal=False):
+        schema = 2 if rehearsal or stable_evidence.required(version) else 1
         manifest, receipt = identity["distribution"], identity["container"]
         for document, run, workflow in [(manifest, identity["native_run"], "native-distribution"),
                                          (receipt, identity["oci_run"], "container-distribution")]:
-            require(document["schema_version"] == 1 and document["repository"] == REPO
+            require(type(document["schema_version"]) is int and document["schema_version"] == schema
+                    and document["repository"] == REPO
                     and document["revision"] == revision and document["version"] == version
                     and document["run_id"] == run["run_id"] and document["run_attempt"] == run["run_attempt"]
                     and run["workflow"] == f".github/workflows/{workflow}.yml"
@@ -197,8 +211,8 @@ class Packages:
         require(receipt.get("native_run") == {key: identity["native_run"][key] for key in native_keys},
                 "OCI candidate was built from a different native workflow artifact")
         files = manifest["files"]
-        require(len(files) == len(asset_names(version))
-                and {f["name"]: f["kind"] for f in files} == asset_names(version)
+        require(len(files) == len(candidate_names(version, schema))
+                and {f["name"]: f["kind"] for f in files} == candidate_names(version, schema)
                 and all(type(f["bytes"]) is int and f["bytes"] > 0
                         and re.fullmatch("[a-f0-9]{64}", f["sha256"]) for f in files),
                 "candidate receipt does not cover the exact release assets")
@@ -208,10 +222,12 @@ class Packages:
                         and re.fullmatch("[a-f0-9]{64}", entry["executable_sha256"]),
                         "native target or tested executable digest missing from release evidence")
         require(receipt["image"] == f"ghcr.io/{REPO}:v{version.replace('+', '_')}"
-                and matches_download_url(receipt["source_url"], download_url(version, stem(version, "source")+".tar.gz")),
+                and matches_download_url(receipt["source_url"], source_url(version)),
                 "candidate image or public source URL conflicts with the release version")
 
-        if stable_evidence.required(version):
+        if schema == 2:
+            source = next(f for f in manifest["files"] if f["kind"] == "source")
+            require(receipt["source_sha256"] == source["sha256"], "tested image uses a different source archive")
             evidence = identity.get("stable_evidence", {})
             require(set(evidence) == set(stable_evidence.WORKFLOWS), "missing stable verification evidence")
             for scope, record in evidence.items():
@@ -223,29 +239,11 @@ class Packages:
                         "stable evidence workflow identity differs")
                 files = record["files"]
                 require(len(files) == 2 and {f["name"] for f in files} == set(stable_evidence.names(scope))
-                        and all(type(f["bytes"]) is int and 0 < f["bytes"] <= 16 * 1024**2
+                        and all(type(f["bytes"]) is int and 0 < f["bytes"] <= public_evidence.MAX_MANIFEST
                                 and re.fullmatch("[0-9a-f]{64}", f["sha256"]) for f in files),
                         "missing or invalid stable SBOM/provenance files")
         else:
             require("stable_evidence" not in identity, "unexpected stable evidence in historical receipt")
-
-    def verify_stable_downloads(self, assets, version, revision):
-        """Verify anonymously acquired release bytes and reauthenticate both public provenance bundles."""
-        with tempfile.TemporaryDirectory() as work:
-            directory = Path(work)
-            evidence_names = {n for scope in stable_evidence.WORKFLOWS for n in stable_evidence.names(scope)}
-            for name, asset in assets.items():
-                if name in evidence_names:
-                    with (directory / name).open("xb") as stream:
-                        read_public_asset(asset, stream)
-                else:
-                    read_public_asset(asset)
-            verified = {}
-            for scope, record in (("native", self.identity["distribution"]), ("oci", self.identity["container"])):
-                verified[scope] = stable_evidence.verify(scope, directory, version, revision,
-                                                         stable_evidence.subjects(scope, record),
-                                                         run=self.identity[scope + "_run"])
-            return verified
 
     def inventory(self, github, release, version, previous):
         files = {f["name"]: f for f in self.files}
@@ -292,6 +290,36 @@ def read_public_asset(asset, output=None):
         raise CommandError(f"cannot read {asset['url']} anonymously") from error
     require(size == asset["bytes"] and hasher.hexdigest() == asset["sha256"],
             f"anonymous public asset differs from receipt: {asset['url']}")
+
+
+def verify_tag_sources(release, revision):
+    """Read GitHub's automatic downloads. Compression bytes may change; the embedded Git commit must match."""
+    tag = release["tag_name"]
+    require(re.fullmatch(r"[a-f0-9]{40}", revision), "expected full source commit")
+    links = {}
+    for kind in ("zipball", "tarball"):
+        url = release.get(kind + "_url")
+        base = f"https://api.github.com/repos/{REPO}/{kind}/"
+        require(isinstance(url, str) and url.startswith(base) and urllib.parse.unquote(url[len(base):]) == tag,
+                f"missing or unexpected {kind} URL for {tag}")
+        request = urllib.request.Request(url, headers={"User-Agent": "komodo-mcp-release"})
+        try:
+            with tempfile.TemporaryFile() as stream:
+                with urllib.request.urlopen(request, timeout=120) as response:
+                    shutil.copyfileobj(response, stream)
+                stream.seek(0)
+                if kind == "zipball":
+                    with zipfile.ZipFile(stream) as archive:
+                        require(archive.comment == revision.encode() and archive.testzip() is None,
+                                "GitHub ZIP differs from the tagged commit")
+                else:
+                    with tarfile.open(fileobj=stream, mode="r:gz") as archive:
+                        require(archive.pax_headers.get("comment") == revision and archive.getmembers(),
+                                "GitHub tarball differs from the tagged commit")
+        except (OSError, EOFError, tarfile.TarError, zipfile.BadZipFile) as error:
+            raise CommandError(f"cannot read GitHub {kind} for {tag} anonymously") from error
+        links[kind] = url
+    return links
 
 
 def verify_public_source(asset):

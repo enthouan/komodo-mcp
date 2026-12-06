@@ -4,21 +4,19 @@ Choose the row that matches the machine running Komodo MCP, its connection to th
 
 ## Platforms, transports and clients
 
-| Package and transport | Client and protocol | Evidence for this combination |
-| --- | --- | --- |
-| Linux x86-64 musl executable, stdio | Disposable-candidate client 1, MCP 2025-11-25 | Live Core and Periphery 2.3.2 on Ubuntu x86-64. Discovery, a scoped denial, container reads, configuration preview/apply and interrupted deployment recovery passed. |
-| Linux amd64 image, Compose and authenticated Streamable HTTP | Same client and protocol | The same live scenarios passed. The listener also rejected missing and incorrect bearers. |
-| Intel macOS 15.8.3 executable, stdio | Inventory benchmark client 1, MCP 2025-03-26 | Read seven known Stacks from live Core 2.3.2. The benchmark called tools by name. A separate rmcp fixture run checked discovery. |
-| Linux x86-64 and arm64 musl on Ubuntu 24.04, Intel and Apple silicon on macOS 15, stdio | stacks-on-server 1 with rmcp 3.11.0, MCP 2025-11-25 | All four extracted archives initialized, discovered read tools and read paginated inventory from a 2.3.2 fixture. The macOS packages require macOS 15 or later. |
-| Linux amd64 and arm64 images, Compose and authenticated Streamable HTTP | container-fixture 1, MCP 2025-11-25 | Both platforms initialized with a bearer, listed the selected tools and called `list_stacks` against a fixture on native Ubuntu 24.04 runners. |
+Use the pinned Linux image for both Docker stdio and authenticated Streamable HTTP. It contains `linux/amd64` and `linux/arm64` variants. A desktop client needs access to a Docker engine running Linux containers.
 
-The live study used pre-cut packages at `e8432d39` that reported `0.8.0`. The published v0.9.0 rebuilt and probed all six package targets and retained the same server source and contract. The Linux arm64 and Apple silicon rows have fixture coverage only. Windows has no native release package. Each test applies to its named client, transport and workflow. [Full matrix and run links](v0-9-0-compatibility.md) · [Published v0.9.0 evidence](https://github.com/enthouan/komodo-mcp/issues/145#issuecomment-7176096008)
+| Package and transport | Evidence |
+| --- | --- |
+| Docker stdio | On native Linux amd64 and arm64, the client initialized, discovered the three selected tools and read a Stack visible to its scoped Core 2.3.2 account. Closing stdin ended the session and removed the container. [Image runtime checks](https://github.com/enthouan/komodo-mcp/actions/runs/46813861269/attempts/1) |
+| Compose over authenticated Streamable HTTP | The same image passed the Compose health check, rejected missing and incorrect bearers, and returned the expected Stack over authenticated HTTP on both native architectures. The separate Core and Periphery study covers permissions, preview/apply and interrupted deployment recovery. [Runtime checks](https://github.com/enthouan/komodo-mcp/actions/runs/46813861269/attempts/1) · [Workflow study](v0-9-0-compatibility.md) |
+| Named desktop and CLI clients | The Docker stdio configuration format is reviewed for Codex, Claude Code, Claude Desktop, VS Code and OpenCode. See the [client evidence table](https://komodo-mcp.com/getting-started/compatibility/) for each client's connection and first-read coverage. |
 
-MCP Inspector CLI 2.14.0 initialized, discovered and performed stdio fixture reads. Claude Code 2.1.228 parsed the stdio configuration. Codex CLI 0.151.0, Claude Desktop, VS Code and OpenCode have reviewed stdio setup recipes. The latter three have no recorded client version. These recipes have no recorded live tool call. Desktop client support over HTTP remains unverified. [Client setup evidence](v0-9-0-compatibility.md#earlier-releases-and-client-setup-evidence)
+The [v0.9 compatibility study](v0-9-0-compatibility.md) records additional tests of the directly launched Linux and macOS executables. Keep those results associated with the named executable, transport and client. [Published v0.9.0 package evidence](https://github.com/enthouan/komodo-mcp/issues/145#issuecomment-7176096008)
 
 ## What clients can rely on
 
-The v1 compatibility guarantee covers existing tool names, accepted inputs, documented result fields and their meanings, capability requirements, and the common application behavior on stdio and authenticated HTTP. Compatible 1.x additions can introduce tools and optional fields. Discover the enabled tools at connection time and tolerate additional fields in results. A change that breaks an existing documented call requires a new major version and migration notes.
+The v1 compatibility guarantee covers existing tool names, accepted inputs, documented result fields and their meanings, capability requirements, and the common application behavior on stdio and authenticated HTTP. Compatible 1.x additions can introduce tools and optional fields. Discover the enabled tools at connection time and tolerate additional fields in results. A change that breaks an existing documented call requires a new major version.
 
 The frozen contract records schemas, annotations, discovery under 16 local grant combinations, direct-call restrictions and representative results, errors and bounds. CI runs the production executable over both transports and checks changes to that snapshot. Tool discovery reflects the local grants and tool selection. Core separately controls the resources and actions available to its account. All bearer tokens on an HTTP instance use that same Core identity. [Contract and change procedure](contracts/README.md) · [Machine-readable contract](contracts/v1.json)
 
@@ -26,4 +24,4 @@ Consult the coverage tables before depending on a particular upstream action. Ea
 
 ## Getting help
 
-For an installation change, follow the [v0.9.0 upgrade and rollback guide](upgrade-v1.md). For a compatibility or support issue, include the artifact identity, initialized server version, platform, Core/Periphery and client versions, transport and a sanitized failing call. Send security-sensitive findings privately. [Report a support issue](https://komodo-mcp.com/reference/reporting-issues/) · [Private vulnerability report](https://github.com/enthouan/komodo-mcp/security/advisories/new)
+For a v0.8.0 or v0.9.0 executable, see [Move a native client to Docker stdio](migrate-native.md). To change or restore the image used by a client or service, follow [Change or restore an image pin](upgrade-v1.md). For a compatibility or support issue, include the artifact identity, initialized server version, platform, Core/Periphery and client versions, transport and a sanitized failing call. Send security-sensitive findings privately. [Report a support issue](https://komodo-mcp.com/reference/reporting-issues/) · [Private vulnerability report](https://github.com/enthouan/komodo-mcp/security/advisories/new)
