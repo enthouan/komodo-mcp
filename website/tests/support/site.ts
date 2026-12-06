@@ -48,6 +48,7 @@ export const PRIMARY_NAVIGATION = [
   ["Compatibility", "/getting-started/compatibility/"],
   ["Stable support policy", "/docs/stable-support/"],
   ["Change or restore an image pin", "/docs/upgrade-v1/"],
+  ["Move a native client to Docker", "/docs/migrate-native/"],
   ["Build from source", "/getting-started/stdio/"],
   ["How it works", "/guides/how-it-works/"],
   ["Workflows", "/guides/workflows/"],
