@@ -148,12 +148,18 @@ class DockerHubPolicy(unittest.TestCase):
             self.run_publication(True)
         self.m.login.assert_not_called()
 
-    def test_first_production_copy_requires_the_verified_stable_baseline(self):
-        self.m.version = self.m.hub_tag = "1.1.0-rc.1"
-        with self.assertRaisesRegex(ValueError, r"publish and verify v1\.0\.0 on Docker Hub"):
-            self.run_publication(True)
-        self.m.copy.assert_not_called()
-        self.m.login.assert_not_called()
+    def test_first_selected_mirror_can_follow_a_ghcr_only_release(self):
+        for version, eligible in (("1.1.0", True), ("1.1.0-rc.1", False)):
+            with self.subTest(version=version):
+                self.m.version = self.m.hub_tag = version
+                self.m.release_state.return_value = (eligible, [])
+                self.m.hub.tags.clear()
+                self.m.copy.side_effect = lambda: self.m.hub.tags.update({self.m.hub_tag: RAW})
+                result = self.run_publication(True)
+                self.assertEqual(result["dockerhub_status"], "verified")
+                self.assertEqual(self.m.hub.tags.get("latest"), RAW if eligible else None)
+                self.assertEqual(self.m.hub.tags[version], RAW)
+                self.assertNotIn("1.0.0", self.m.hub.tags)
 
     def test_latest_requires_verified_previous_pin(self):
         self.m.version = self.m.hub_tag = "1.1.0"

@@ -102,12 +102,6 @@ class DockerHubPublisher:
         equivalent(expected_graph, evidence_graph(self.hub, expected, self.identifier))
         return observed
 
-    def check_first_version(self):
-        if self.version != "1.0.0":
-            baseline = tag_digest(self.hub, "1.0.0")
-            check(baseline and baseline == tag_digest(self.source, "v1.0.0"),
-                  "publish and verify v1.0.0 on Docker Hub before later versions")
-
     def source_graph(self):
         check(tag_digest(self.source, "v" + self.hub_tag) == self.identifier,
               "GHCR version differs from the verified release digest")
@@ -166,7 +160,6 @@ class DockerHubPublisher:
 
 
 def reconcile(publisher, write):
-    publisher.check_first_version()
     source = publisher.source_graph()
     proof = publisher.verify_evidence(publisher.source, source)
     check(proof == publisher.evidence_digest, "GHCR evidence differs from verified release receipt")

@@ -11,7 +11,9 @@ mirror publication as pending in the publication receipt and release tracking
 record until this workflow confirms the public exact-version tag matches the
 verified GHCR digest. The mirror run supplies the verified result separately;
 record it on the release issue and enable the website link after read-back.
-The primary release body stays identical during receipt-based recovery.
+The primary release body stays identical during receipt-based recovery. A GHCR-only
+release can precede the first selected mirror. Advance `latest` only after verifying
+the newest eligible stable release. Prereleases publish their exact tag only.
 
 | Tag or pin | Meaning |
 | --- | --- |
