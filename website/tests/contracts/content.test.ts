@@ -195,6 +195,16 @@ describe("installation and client accuracy", () => {
 });
 
 describe("canonical documentation sources", () => {
+  it("keeps the native migration and rollback on the same website deployment", async () => {
+    const guide = await readRoute("/docs/migrate-native/");
+    const links = anchorHrefs(guide.document);
+    expect(links).toContain("/getting-started/#prepare-the-image-and-credentials");
+    expect(links).toContain("/getting-started/clients/");
+    expect(links).toContain("/docs/container/#trust-a-private-core-ca");
+    expect(links).toContain("/docs/upgrade-v1/");
+    expect(normalizedVisibleText(guide.document)).toContain("Roll back to the native executable");
+  });
+
   it("registers every repository guide exactly once except the GitHub installation stub", async () => {
     const files = (await readdir(new URL("docs/", `file://${repositoryRoot}`)))
       .filter((file) => file.endsWith(".md"))

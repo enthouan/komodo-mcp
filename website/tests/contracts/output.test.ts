@@ -298,13 +298,13 @@ describe("Cloudflare-static publication contracts", () => {
     expect(headers).not.toMatch(/X-Robots-Tag/i);
   });
 
-  it("redirects retired guides to the current installation guide", async () => {
-    const redirects = (await readDist("_redirects")).trim().split(/\r?\n/);
-    for (const retired of ["/docs/self-hosted-beta", "/docs/migrate-native"]) {
-      expect(redirects).toContain(`${retired} /getting-started/ 301`);
-      expect(redirects).toContain(`${retired}/ /getting-started/ 301`);
-      expect(existsSync(routeOutputPath(`${retired}/`))).toBe(false);
-    }
+  it("redirects the retired installation route to the current guide and preserves its anchors", async () => {
+    const retired = "/docs/self-hosted-beta";
+    expect((await readDist("_redirects")).trim().split(/\r?\n/)).toEqual([
+      `${retired} /getting-started/ 301`,
+      `${retired}/ /getting-started/ 301`,
+    ]);
+    expect(existsSync(routeOutputPath(`${retired}/`))).toBe(false);
     const { document } = await readRoute("/getting-started/");
     for (const fragment of ["native-stdio", "docker-compose"]) {
       expect(findById(document, fragment)).toHaveLength(1);
