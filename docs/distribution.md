@@ -1,8 +1,32 @@
 # Corresponding Source and historical native packages
 
-A v1 release contains one uploaded archive, `komodo-mcp-v<VERSION>-source.tar.gz`. Use its [signed verification record](stable-verification.md) to match the source hash and image pin before rebuilding. Docker stdio and Compose run the same Linux image.
+A v1 release has zero uploaded GitHub assets. GitHub provides `Source code (zip)` and `Source code (tar.gz)` for the exact tag. Docker stdio and Compose run the same Linux image; its labels, notices and release notes identify the matching source tag and commit. Use the [signed verification record](stable-verification.md) to check the image and build inputs.
 
 For a new installation, follow the [Docker stdio and Compose guide](https://komodo-mcp.com/getting-started/).
+
+## Build from tagged source
+
+Download either automatic source archive from the release and extract it into an empty directory, or clone its exact tag. Install the Rust toolchain selected by `rust-toolchain.toml` and the native build tools for your host. From the source root, run:
+
+```sh
+cargo build --locked --release --bin komodo-mcp
+cargo run --locked --example stacks_on_server -- ./target/release/komodo-mcp
+```
+
+The first build fetches the pinned dependencies over the network. The fixture starts the compiled executable over stdio, checks the MCP protocol and reads synthetic inventory. Configure the resulting executable using [Build and launch](reference/building.md#build-and-launch). No Git metadata is needed when building an extracted source archive.
+
+### Recreate the image's source inputs and notices
+
+The exact tag includes the lockfile, patches, runtime and CA source pins, and the scripts used to prepare the image's build inputs. To retrieve those dependencies and generate `THIRD-PARTY-NOTICES`, clone that tag and run the preparation script with Python 3.11+, Git and the pinned Rust toolchain available. Set `version` to the selected release and use a new output directory.
+
+```sh
+git clone --branch "v$version" --depth 1 https://github.com/enthouan/komodo-mcp.git verified-source
+cd verified-source
+python3 scripts/distribution_prepare.py source \
+  --revision "$(git rev-parse HEAD)" --output ../komodo-source-inputs
+```
+
+The generated input archive includes the locked crate sources, native runtime and CA sources, notices and distribution build instructions. The image also contains its matching notices under `/usr/share/doc/komodo-mcp/`. These generated inputs are used internally by the image workflows; users download the ordinary tagged source from the GitHub Release.
 
 ## Historical native packages
 
@@ -41,11 +65,13 @@ Configure the MCP client to launch the extracted `komodo-mcp` executable by abso
 
 ## Rebuild from the source archive
 
+This section applies to the uploaded source bundles in historical v0.8/v0.9 releases.
+
 The source includes the exact Git tree, `Cargo.lock`, every locked registry dependency, applicable patches, build and install instructions, and the pinned sources of bundled runtime components. OpenSSL, AWS-LC and other native crate sources ship inside `vendor/`. `third-party-sources/` contains toolchain runtime sources, patches, the matching CA materials and supplemental crate license records. `DISTRIBUTION-INFO.json` identifies the source revision. The archive-root `.cargo/config.toml` directs Cargo to the included dependencies.
 
 Install Python 3.11+, the Rust version in `rust-toolchain.toml` (currently 1.99.1), and the matching Rust target before going offline. Building requires a C/C++ toolchain, Perl 5, CMake and Make. Linux additionally needs native `musl-gcc`, `readelf` and the native development tools (on Ubuntu 24.04, `build-essential musl-tools binutils cmake ninja-build perl`). On macOS, install Xcode Command Line Tools and CMake. Allow the compiler to execute programs and the smoke test to bind loopback on the build host.
 
-For a v1 release, authenticate the source archive using [the release verification procedure](stable-verification.md). For an archived v0.8 or v0.9 release, check the source archive against the matching entry in its `SHA256SUMS`. Set `version` and `target` for your build, then extract into an empty directory and follow the instructions from the archive.
+Check the source archive against the matching entry in its release's `SHA256SUMS`. Set `version` and `target` for your build, then extract into an empty directory and follow the instructions from the archive.
 
 ```sh
 rustup target add --toolchain 1.99.1 "$target"
@@ -58,10 +84,10 @@ The build script checks the native OS and CPU, compiles with Cargo's frozen offl
 
 ## Candidate and release identities
 
-The current **Native distribution** workflow produces the versioned Corresponding Source and two internal Linux inputs from the exact pull-request head or main commit. The single uploaded v1 release asset is `komodo-mcp-v<VERSION>-source.tar.gz`. Its contents include the license, notices, offline build instructions and vendored dependencies. GitHub also lists its automatic archive links for the tag.
+The current **Native distribution** workflow produces a vendored source input and two internal Linux inputs from the exact pull-request head or main commit. Its source input includes the license, notices, build instructions and vendored dependencies. These Actions artifacts are separate from the GitHub Release's two automatic source downloads.
 
 The amd64 and arm64 jobs each rebuild the same archive in a network namespace with only loopback available and an empty Cargo cache. They launch the resulting executable, read fixture inventory and check clean shutdown. The container build consumes both Linux executables from the verified same-commit workflow run.
 
 The Actions artifact `komodo-mcp-distribution-<full-commit>` includes the source archive and internal image inputs. Its manifest records the repository, commit, version, workflow run and attempt, filenames, sizes and hashes. The container receipt identifies that immutable input artifact and records the tested image digest and both platform results. Both workflows can produce pre-cut candidates at the previous Cargo version. Use the exact commit and run IDs for a handoff.
 
-For releases starting at v1.0.0, follow [Verify a stable release](stable-verification.md) to authenticate an archive, its SBOM and the exact source revision.
+For releases starting at v1.0.0, follow [Verify a stable release](stable-verification.md) to authenticate the image, its build-input inventories and the exact source revision. The publisher also checks both automatic GitHub downloads against that revision and requires zero uploaded assets.

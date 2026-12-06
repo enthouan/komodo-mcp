@@ -27,4 +27,10 @@ export const INSTALL_IMAGE = previewCandidate
   ? `komodo-mcp-candidate@${previewCandidate.indexDigest}`
   : RELEASE_IMAGE;
 export const INSTALL_COMPOSE_URL = `https://raw.githubusercontent.com/enthouan/komodo-mcp/${previewCandidate?.revision ?? PUBLISHED_RELEASE_TAG}/compose.yaml`;
-export const INSTALLATION_SOURCE_URL = `${REPOSITORY_URL}/releases/download/${PUBLISHED_RELEASE_TAG}/komodo-mcp-${PUBLISHED_RELEASE_TAG}-source.tar.gz`;
+export function installationSourceUrl(tag: string) {
+  if (tag === "v0.8.0" || tag === "v0.9.0") {
+    return `${REPOSITORY_URL}/releases/download/${tag}/komodo-mcp-${tag}-source.tar.gz`;
+  }
+  return `${REPOSITORY_URL}/tree/${tag}`;
+}
+export const INSTALLATION_SOURCE_URL = installationSourceUrl(PUBLISHED_RELEASE_TAG);

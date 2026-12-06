@@ -99,7 +99,7 @@ See the [tool catalog](/reference/tools/), [troubleshooting](/guides/troubleshoo
 
 ## Release files
 
-{previewCandidate ? <p>The <a href={`${REPOSITORY_URL}/actions/runs/${previewCandidate.nativeRun}`}>source build</a> contains the Corresponding Source for this image (SHA-256 <code>{previewCandidate.sourceSha256}</code>). Find its OCI archive and signed image evidence in the <a href={`${REPOSITORY_URL}/actions/runs/${previewCandidate.containerRun}`}>container distribution run</a>.</p> : <p>The <a href={RELEASE_URL}>{RELEASE_TAG} release</a> includes the <a href={INSTALLATION_SOURCE_URL}>matching Corresponding Source archive</a>. The image includes the license and third-party notices under <code>/usr/share/doc/komodo-mcp/</code>.</p>}
+{previewCandidate ? <p>The <a href={`${REPOSITORY_URL}/actions/runs/${previewCandidate.nativeRun}`}>source build</a> contains the internal source input for this image (SHA-256 <code>{previewCandidate.sourceSha256}</code>). Find its OCI archive and signed image evidence in the <a href={`${REPOSITORY_URL}/actions/runs/${previewCandidate.containerRun}`}>container distribution run</a>.</p> : <p>Find the <a href={INSTALLATION_SOURCE_URL}>matching source</a> and downloads on the <a href={RELEASE_URL}>{RELEASE_TAG} release</a>. The image includes the license and third-party notices under <code>/usr/share/doc/komodo-mcp/</code>.</p>}
 
 See [image verification](/docs/container/#verify-an-image) for the build evidence or [build from source](/getting-started/stdio/#build-and-launch).
 

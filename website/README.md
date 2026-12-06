@@ -183,7 +183,7 @@ PLAYWRIGHT_BASE_URL=https://komodo-mcp.com pnpm --dir website exec \
 
 Keep the production install tag on the verified public release. The documentation review branch uses the packaged revision and distribution runs selected in `src/data/installation-preview.ts` for the Docker stdio and Compose walkthroughs. Its candidate commands appear only on that Pages preview. The production branch still runs the publication check before building.
 
-After #51 verifies the release, advance both tags in `src/data/publication.ts`, add the verified GHCR index digest to `src/data/install.ts`, and update the pin in `docs/container.md` at the repository root. Verify the live downloads, Corresponding Source, signed evidence and GHCR image. Add Docker Hub installation links after the independent #153 mirror check. Record the final guide and public acceptance results on #52.
+After #51 verifies the release, advance both tags in `src/data/publication.ts`, add the verified GHCR index digest to `src/data/install.ts`, and update the pin in `docs/container.md` at the repository root. For v1 and later, verify GitHub's automatic ZIP and tarball, exact source tag, signed evidence and GHCR image; the release API must report zero uploaded assets. `installationSourceUrl` retains historical v0.8/v0.9 bundle URLs and links newer tags directly. Add Docker Hub installation links after the independent #153 mirror check. Record the final guide and public acceptance results on #52.
 
 ### Deployment troubleshooting
 
