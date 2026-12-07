@@ -6,32 +6,149 @@ mod support;
 #[path = "support/peer.rs"]
 mod peer;
 
-use http::{DEADLINE, FIRST};
+use http::{DEADLINE, FIRST, SECOND};
+use komodo_mcp::{capabilities::CapabilityPolicy, server::KomodoServer};
 use peer::{Peer, TRANSPORTS, Transport};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, process::Stdio};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    process::Stdio,
+};
 use support::operations::{Core, Options, STACK};
 use tokio::time::timeout;
 
 const ENABLED: &str = "KOMODO_ENABLED_TOOLS";
 const DISABLED: &str = "KOMODO_DISABLED_TOOLS";
 const TRIAGE: [&str; 3] = ["get_stack", "list_stacks", "stack_diagnose"];
+const A: &str = "list_servers";
+const B: &str = "list_stacks";
+const C: &str = "list_deployments";
+const UNKNOWN: &str = "not_a_registered_fixture_tool";
 
 impl Peer {
-    async fn assert_excluded(&self, core: &Core, name: &str, args: Value) {
+    async fn rejected_name(&self, core: &Core, name: &str, args: Value) -> Value {
         let before = core.requests().len();
-        let excluded = self.call(name, args).await.unwrap_err();
-        let unknown = self
-            .call("not_a_registered_fixture_tool", json!({}))
-            .await
-            .unwrap_err();
-        assert_eq!(excluded.code, unknown.code);
+        let error = match self {
+            Self::Stdio(_, _) => {
+                serde_json::to_value(self.call(name, args).await.unwrap_err()).unwrap()
+            }
+            Self::Http(process, session) => {
+                let reply = process.http.call(FIRST, session, name, args).await;
+                assert!(reply.get("result").is_none());
+                reply
+                    .get("error")
+                    .expect("top-level JSON-RPC error")
+                    .clone()
+            }
+        };
         assert_eq!(
             core.requests().len(),
             before,
-            "excluded calls must be rejected before Core"
+            "{name} must be rejected before Core"
         );
+        assert_eq!(error, json!({"code":-32602,"message":"Tool not found"}));
+        error
     }
+
+    async fn assert_excluded(&self, core: &Core, name: &str, args: Value) {
+        let excluded = self.rejected_name(core, name, args).await;
+        let unknown = self.rejected_name(core, UNKNOWN, json!({})).await;
+        assert_eq!(excluded, unknown);
+    }
+}
+
+fn assert_timestamp(record: &Value) {
+    let time = chrono::DateTime::parse_from_rfc3339(record["timestamp"].as_str().unwrap()).unwrap();
+    assert_eq!(time.offset().local_minus_utc(), 0);
+}
+
+#[tokio::test]
+async fn startup_catalog_matches_every_selection_on_both_transports() {
+    let core = Core::start(Options::default()).await;
+    let defaults: BTreeSet<_> = KomodoServer::built_in_tools()
+        .into_iter()
+        .filter(|(_, grant)| grant.is_some_and(|grant| CapabilityPolicy::default().allows(grant)))
+        .map(|(tool, _)| tool.name.into_owned())
+        .collect();
+    for name in [A, B, C] {
+        assert!(defaults.contains(name));
+    }
+    let mut without_b = defaults.clone();
+    without_b.remove(B);
+    let rows = [
+        ([].as_slice(), defaults),
+        (
+            [(ENABLED, "list_servers,list_stacks")].as_slice(),
+            BTreeSet::from([A.to_owned(), B.to_owned()]),
+        ),
+        ([(DISABLED, B)].as_slice(), without_b),
+        (
+            [(ENABLED, "list_servers,list_stacks"), (DISABLED, B)].as_slice(),
+            BTreeSet::from([A.to_owned()]),
+        ),
+        ([(ENABLED, A), (DISABLED, A)].as_slice(), BTreeSet::new()),
+    ];
+
+    for transport in TRANSPORTS {
+        for (settings, expected) in &rows {
+            let mut command = support::binary(&core.address, settings);
+            if settings.is_empty() {
+                command.env_remove("RUST_LOG");
+            }
+            // The helper waits for the stderr record with no MCP request sent.
+            let peer = transport.connect_command(command).await;
+            let (ready, info, name) = match &peer {
+                Peer::Stdio(process, session) => (
+                    &process.readiness,
+                    serde_json::to_value(&session.peer_info().unwrap().server_info).unwrap(),
+                    "stdio",
+                ),
+                Peer::Http(process, session) => {
+                    let (other_session, init) = process.http.initialize_session(SECOND, None).await;
+                    assert_ne!(&other_session, session);
+                    (&process.readiness, init["serverInfo"].clone(), "http")
+                }
+            };
+            let catalog = peer.catalog().await;
+            assert_eq!(
+                &catalog.keys().cloned().collect::<BTreeSet<_>>(),
+                expected,
+                "{transport:?} {settings:?}"
+            );
+            assert_timestamp(ready);
+            // The BTreeMap orders the full discovery result. Compare the emitted array as-is.
+            assert_eq!(
+                *ready,
+                json!({
+                    "timestamp": ready["timestamp"],
+                    "level": if catalog.is_empty() { "warn" } else { "info" },
+                    "event": "server_ready",
+                    "server": info["name"],
+                    "version": info["version"],
+                    "transport": name,
+                    "tool_count": catalog.len(),
+                    "tools": catalog.keys().collect::<Vec<_>>(),
+                }),
+                "{transport:?} {settings:?}"
+            );
+
+            if expected.contains(B) {
+                assert_eq!(peer.data(B, json!({})).await["items"][0]["id"], STACK);
+                peer.rejected_name(&core, UNKNOWN, json!({})).await;
+            } else {
+                peer.assert_excluded(&core, B, json!({})).await;
+            }
+            let ready = ready.clone();
+            let stderr = peer.finish().await;
+            http::assert_redacted(&stderr);
+            assert_eq!(
+                support::ready_events(&stderr).collect::<Vec<_>>(),
+                [ready],
+                "one readiness record per process for {transport:?} {settings:?}"
+            );
+        }
+    }
+    core.assert_credentials();
 }
 
 #[tokio::test]
@@ -160,9 +277,30 @@ async fn disabled_overlap_wins_and_allowlisting_cannot_enable_the_terminal_capab
 #[tokio::test]
 async fn malformed_selections_fail_startup_before_any_core_connection() {
     let core = Core::start(Options::default()).await;
+    let unknown = format!(
+        "list_stacks,fake_selection_tool \"{}\"\n{} {FIRST}",
+        support::KEY,
+        support::SECRET
+    );
     for transport in TRANSPORTS {
         for key in [ENABLED, DISABLED] {
-            for value in ["", "list_stacks, ", "fake_selection_tool"] {
+            for (value, entry, reason) in [
+                (
+                    "",
+                    1,
+                    "is blank. Supply an exact tool name or unset the variable",
+                ),
+                (
+                    "list_stacks, ,list_deployments",
+                    2,
+                    "is blank. Supply an exact tool name or unset the variable",
+                ),
+                (
+                    unknown.as_str(),
+                    2,
+                    "is an unknown tool. Use an exact name from the full tool catalog",
+                ),
+            ] {
                 let mut command = support::binary(&core.address, &[(key, value)]);
                 if let Transport::Http = transport {
                     command
@@ -176,23 +314,30 @@ async fn malformed_selections_fail_startup_before_any_core_connection() {
                     !output.status.success(),
                     "invalid selection accepted at startup"
                 );
-                let error = String::from_utf8(output.stderr).unwrap();
-                assert!(
-                    error.contains(key),
-                    "the failing setting must be identified"
-                );
-                let reason = error.to_ascii_lowercase();
-                if value == "fake_selection_tool" {
-                    assert!(
-                        reason.contains("unknown") || reason.contains("unregistered"),
-                        "missing unknown-tool diagnostic"
-                    );
-                } else {
-                    assert!(
-                        reason.contains("blank") || reason.contains("empty"),
-                        "missing blank-entry diagnostic"
-                    );
+                assert!(output.stdout.is_empty());
+                let stderr = String::from_utf8(output.stderr).unwrap();
+                assert!(stderr.ends_with('\n'));
+                assert_eq!(stderr.lines().count(), 1);
+                http::assert_redacted(&stderr);
+                assert!(!stderr.contains(&core.address));
+                for rejected in ["list_stacks", "list_deployments", "fake_selection_tool"] {
+                    assert!(!stderr.contains(rejected));
                 }
+                let error: Value = serde_json::from_str(&stderr).unwrap();
+                assert_timestamp(&error);
+                assert_eq!(
+                    error,
+                    json!({
+                        "timestamp":error["timestamp"],
+                        "event":"configuration_error",
+                        "level":"error",
+                        "setting":key,
+                        "entry":entry,
+                        "reason":reason,
+                    }),
+                    "{transport:?} {key} entry {entry}"
+                );
+                assert!(support::ready_events(&stderr).next().is_none());
                 assert!(
                     core.requests().is_empty(),
                     "invalid configuration must fail before Core"
@@ -200,4 +345,28 @@ async fn malformed_selections_fail_startup_before_any_core_connection() {
             }
         }
     }
+}
+
+#[tokio::test]
+async fn http_bind_failure_never_reports_readiness() {
+    let core = Core::start(Options::default()).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let bind = listener.local_addr().unwrap().to_string();
+    let mut command = support::binary(
+        &core.address,
+        &[
+            ("KOMODO_TRANSPORT", "http"),
+            ("KOMODO_HTTP_BIND", &bind),
+            ("KOMODO_HTTP_TOKENS", FIRST),
+        ],
+    );
+    let output = timeout(DEADLINE, command.output()).await.unwrap().unwrap();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("failed to bind the configured HTTP listener"));
+    assert!(support::ready_events(&stderr).next().is_none());
+    http::assert_redacted(&stderr);
+    assert_eq!(core.requests().len(), 1);
+    assert_eq!(core.requests()[0].operation, "GetVersion");
 }

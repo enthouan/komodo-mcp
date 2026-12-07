@@ -26,7 +26,7 @@ use komodo_mcp::{
 };
 use serde_json::{Value, json};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},
     sync::Notify,
     task::{JoinHandle, JoinSet},
@@ -52,6 +52,33 @@ pub fn binary(address: &str, settings: &[(&str, &str)]) -> tokio::process::Comma
         .envs(settings.iter().copied())
         .kill_on_drop(true);
     command
+}
+
+pub fn ready_events(stderr: &str) -> impl Iterator<Item = Value> + '_ {
+    stderr.lines().filter_map(|line| {
+        let record: Value = serde_json::from_str(line).ok()?;
+        (record["event"] == "server_ready").then_some(record)
+    })
+}
+
+pub async fn read_startup_diagnostics(
+    reader: &mut (impl AsyncBufRead + Unpin),
+    mut ready: impl FnMut(&str) -> bool,
+) -> String {
+    let mut stderr = String::new();
+    loop {
+        let start = stderr.len();
+        assert_ne!(
+            reader.read_line(&mut stderr).await.unwrap(),
+            0,
+            "binary exited before reporting readiness: {stderr}"
+        );
+        let line = &stderr[start..];
+        assert!(line.ends_with('\n'), "incomplete diagnostic line");
+        if ready(line) {
+            return stderr;
+        }
+    }
 }
 
 #[derive(Clone)]

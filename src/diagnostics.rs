@@ -1,9 +1,50 @@
 use std::{fmt, io, io::Write, sync::Arc};
 
 use aho_corasick::{AhoCorasick, AhoCorasickKind, MatchKind};
+use chrono::Utc;
+use rmcp::ServerHandler;
+use serde_json::json;
 use tracing_subscriber::fmt::MakeWriter;
 
-use crate::config::Config;
+use crate::{config::Config, error::AppError, server::KomodoServer};
+
+/// Startup records use application-owned fields and are independent of RUST_LOG.
+pub fn server_ready(server: &KomodoServer, transport: &'static str) {
+    let info = server.get_info().server_info;
+    let mut tools: Vec<_> = server
+        .enabled_tools()
+        .list_all()
+        .into_iter()
+        .map(|tool| tool.name)
+        .collect();
+    tools.sort_unstable();
+    let record = json!({
+        "timestamp": Utc::now().to_rfc3339(),
+        "level": if tools.is_empty() { "warn" } else { "info" },
+        "event": "server_ready",
+        "server": info.name,
+        "version": info.version,
+        "transport": transport,
+        "tool_count": tools.len(),
+        "tools": tools,
+    });
+    let _ = writeln!(io::stderr().lock(), "{record}");
+}
+
+/// Report validated error metadata even when configuration fails before tracing starts.
+pub fn configuration_error(error: &AppError) {
+    let mut record = json!({
+        "timestamp": Utc::now().to_rfc3339(),
+        "level": "error",
+        "event": "configuration_error",
+        "setting": error.field,
+        "reason": error.correction.unwrap_or(error.message),
+    });
+    if let Some(entry) = error.configuration_entry {
+        record["entry"] = json!(entry);
+    }
+    let _ = writeln!(io::stderr().lock(), "{record}");
+}
 
 pub(crate) const MAX_REDACTION_INPUT_BYTES: usize = 1024 * 1024;
 

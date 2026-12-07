@@ -79,6 +79,51 @@ enabled list narrows the tools allowed by local grants, then the disabled list
 removes matching entries. The result can be empty. These settings apply to
 every caller of the instance. Discovery and direct calls use the same selection.
 
+## Startup diagnostics and hidden tools
+
+After validating configuration, checking Core and setting up the transport,
+the server writes one JSON line with `event: "server_ready"` to stderr before
+handling MCP requests. The HTTP process emits one record for all bearers and
+sessions. The `server` and `version` fields match MCP initialization. The
+`tools` array contains the complete advertised catalog in alphabetical order.
+
+For example, a stdio server restricted to `list_servers` and `list_stacks` emits
+this record.
+
+```json
+{"timestamp":"2026-12-07T12:00:00+00:00","level":"info","event":"server_ready","server":"komodo-mcp","version":"0.9.0","transport":"stdio","tool_count":2,"tools":["list_servers","list_stacks"]}
+```
+
+A valid selection can leave the catalog empty. The server still starts and
+reports `warn`, as in this HTTP example.
+
+```json
+{"timestamp":"2026-12-07T12:00:00+00:00","level":"warn","event":"server_ready","server":"komodo-mcp","version":"0.9.0","transport":"http","tool_count":0,"tools":[]}
+```
+
+Invalid settings make the process exit nonzero before it contacts Core. It
+writes one `configuration_error` line with the setting and a safe reason. For
+a list entry it includes the position, starting at 1. This example shows a
+blank second entry.
+
+```json
+{"timestamp":"2026-12-07T12:00:00+00:00","level":"error","event":"configuration_error","setting":"KOMODO_DISABLED_TOOLS","entry":2,"reason":"is blank. Supply an exact tool name or unset the variable"}
+```
+
+Startup records go to stderr independently of `RUST_LOG`. Other diagnostics
+use the configured tracing filter and credential redaction. On stdio, stdout
+carries only MCP messages.
+
+Calling a hidden tool or an unknown name returns the same JSON-RPC error before
+any Core request.
+
+```json
+{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Tool not found"}}
+```
+
+Failures while running an available tool, including a permission denial from
+Core, are reported in the MCP result with `isError: true`.
+
 ## Local capabilities and Core permissions
 
 The process reads independent optional grants at startup:

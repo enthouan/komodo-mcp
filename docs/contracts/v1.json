@@ -56,7 +56,7 @@
           "response": {
             "error": {
               "code": -32602,
-              "message": "tool not found"
+              "message": "Tool not found"
             }
           },
           "tool": "deploy_stack"
@@ -243,7 +243,7 @@
           "response": {
             "error": {
               "code": -32602,
-              "message": "tool not found"
+              "message": "Tool not found"
             }
           },
           "tool": "list_containers"
@@ -521,7 +521,7 @@
           "response": {
             "error": {
               "code": -32602,
-              "message": "tool not found"
+              "message": "Tool not found"
             }
           },
           "tool": "get_container"
@@ -573,7 +573,7 @@
           "response": {
             "error": {
               "code": -32602,
-              "message": "tool not found"
+              "message": "Tool not found"
             }
           },
           "tool": "unknown_contract_tool"

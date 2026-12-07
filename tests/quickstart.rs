@@ -174,7 +174,7 @@ async fn startup_and_scenario_failures_capture_safe_diagnostics_and_reap_resourc
             Configuration::MissingSecret,
             DEFAULT_SERVER,
             None,
-            "configuration (configure)",
+            "configuration_error",
             false,
             0,
         ),
@@ -217,12 +217,20 @@ async fn startup_and_scenario_failures_capture_safe_diagnostics_and_reap_resourc
         assert_eq!(report.rejected_credentials, rejections);
         assert!(report.result.is_err());
         let diagnostic = format!("{:#}\n{}", report.result.unwrap_err(), report.stderr);
-        assert!(diagnostic.contains(expected), "{diagnostic}");
         scenario::check_safe(&diagnostic)?;
         scenario::check_safe(&serde_json::to_string(&report.transcript)?)?;
         if matches!(config, Configuration::MissingSecret) {
             assert!(report.requests.is_empty());
-            assert!(report.stderr.contains("KOMODO_API_SECRET is required"));
+            assert_eq!(report.stderr.lines().count(), 1);
+            let record: Value = serde_json::from_str(&report.stderr)?;
+            assert_eq!(record["event"], expected);
+            assert_eq!(record["setting"], "KOMODO_API_SECRET");
+            assert_eq!(
+                record["reason"],
+                "is required; set this environment variable"
+            );
+        } else {
+            assert!(diagnostic.contains(expected), "{diagnostic}");
         }
     }
     Ok(())
