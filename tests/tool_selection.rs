@@ -14,8 +14,15 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     process::Stdio,
 };
-use support::operations::{Core, Options, STACK};
-use tokio::time::timeout;
+use support::{
+    operations::{Core, Options, STACK},
+    startup::{assert_configuration_error, assert_timestamp},
+};
+use tokio::{
+    io::{AsyncReadExt, BufReader},
+    process::Command,
+    time::timeout,
+};
 
 const ENABLED: &str = "KOMODO_ENABLED_TOOLS";
 const DISABLED: &str = "KOMODO_DISABLED_TOOLS";
@@ -57,9 +64,16 @@ impl Peer {
     }
 }
 
-fn assert_timestamp(record: &Value) {
-    let time = chrono::DateTime::parse_from_rfc3339(record["timestamp"].as_str().unwrap()).unwrap();
-    assert_eq!(time.offset().local_minus_utc(), 0);
+fn startup_command(transport: Transport, address: &str, settings: &[(&str, &str)]) -> Command {
+    let mut command = support::binary(address, settings);
+    match transport {
+        Transport::Stdio => command.env("KOMODO_TRANSPORT", "stdio"),
+        Transport::Http => command
+            .env("KOMODO_TRANSPORT", "http")
+            .env("KOMODO_HTTP_BIND", "127.0.0.1:0")
+            .env("KOMODO_HTTP_TOKENS", FIRST),
+    };
+    command
 }
 
 #[tokio::test]
@@ -141,12 +155,59 @@ async fn startup_catalog_matches_every_selection_on_both_transports() {
             let ready = ready.clone();
             let stderr = peer.finish().await;
             http::assert_redacted(&stderr);
+            assert!(stderr.contains("connected to Komodo Core"));
             assert_eq!(
                 support::ready_events(&stderr).collect::<Vec<_>>(),
                 [ready],
                 "one readiness record per process for {transport:?} {settings:?}"
             );
         }
+    }
+    core.assert_credentials();
+}
+
+#[tokio::test]
+async fn readiness_remains_visible_with_tracing_off_on_both_transports() {
+    let core = Core::start(Options::default()).await;
+    for transport in TRANSPORTS {
+        let mut child = startup_command(transport, &core.address, &[(ENABLED, B), (DISABLED, B)])
+            .env("RUST_LOG", "off")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut reader = BufReader::new(child.stderr.take().unwrap());
+        // Wait for readiness without using the HTTP address from ordinary tracing.
+        let mut stderr = timeout(
+            DEADLINE,
+            support::read_startup_diagnostics(&mut reader, |line| {
+                support::ready_events(line).next().is_some()
+            }),
+        )
+        .await
+        .unwrap();
+        child.start_kill().unwrap();
+        let output = timeout(DEADLINE, child.wait_with_output())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(output.stdout.is_empty());
+        timeout(DEADLINE, reader.read_to_string(&mut stderr))
+            .await
+            .unwrap()
+            .unwrap();
+        http::assert_redacted(&stderr);
+        assert_eq!(
+            stderr.lines().count(),
+            1,
+            "tracing must be silent: {stderr}"
+        );
+        let ready = support::ready_events(&stderr).next().unwrap();
+        assert_timestamp(&ready);
+        assert_eq!(ready["level"], "warn");
+        assert_eq!(ready["tool_count"], 0);
+        assert_eq!(ready["tools"], json!([]));
     }
     core.assert_credentials();
 }
@@ -285,59 +346,18 @@ async fn malformed_selections_fail_startup_before_any_core_connection() {
     for transport in TRANSPORTS {
         for key in [ENABLED, DISABLED] {
             for (value, entry, reason) in [
-                (
-                    "",
-                    1,
-                    "is blank. Supply an exact tool name or unset the variable",
-                ),
-                (
-                    "list_stacks, ,list_deployments",
-                    2,
-                    "is blank. Supply an exact tool name or unset the variable",
-                ),
-                (
-                    unknown.as_str(),
-                    2,
-                    "is an unknown tool. Use an exact name from the full tool catalog",
-                ),
+                ("", 1, "blank"),
+                ("list_stacks,   ", 2, "blank"),
+                (unknown.as_str(), 2, "unknown"),
             ] {
-                let mut command = support::binary(&core.address, &[(key, value)]);
-                if let Transport::Http = transport {
-                    command
-                        .env("KOMODO_TRANSPORT", "http")
-                        .env("KOMODO_HTTP_BIND", "127.0.0.1:0")
-                        .env("KOMODO_HTTP_TOKENS", FIRST);
-                }
-                command.stdin(Stdio::null());
-                let output = timeout(DEADLINE, command.output()).await.unwrap().unwrap();
-                assert!(
-                    !output.status.success(),
-                    "invalid selection accepted at startup"
-                );
-                assert!(output.stdout.is_empty());
-                let stderr = String::from_utf8(output.stderr).unwrap();
-                assert!(stderr.ends_with('\n'));
-                assert_eq!(stderr.lines().count(), 1);
+                let command = startup_command(transport, &core.address, &[(key, value)]);
+                let stderr = support::failed_startup(command).await;
+                assert_configuration_error(&stderr, key, reason, Some(entry));
                 http::assert_redacted(&stderr);
                 assert!(!stderr.contains(&core.address));
-                for rejected in ["list_stacks", "list_deployments", "fake_selection_tool"] {
+                for rejected in ["list_stacks", "fake_selection_tool"] {
                     assert!(!stderr.contains(rejected));
                 }
-                let error: Value = serde_json::from_str(&stderr).unwrap();
-                assert_timestamp(&error);
-                assert_eq!(
-                    error,
-                    json!({
-                        "timestamp":error["timestamp"],
-                        "event":"configuration_error",
-                        "level":"error",
-                        "setting":key,
-                        "entry":entry,
-                        "reason":reason,
-                    }),
-                    "{transport:?} {key} entry {entry}"
-                );
-                assert!(support::ready_events(&stderr).next().is_none());
                 assert!(
                     core.requests().is_empty(),
                     "invalid configuration must fail before Core"
