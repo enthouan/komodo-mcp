@@ -2,7 +2,11 @@ use std::{env, fmt};
 
 use reqwest::{Url, header::HeaderValue};
 
-use crate::{capabilities::CapabilityPolicy, diagnostics::Redactor, error::AppError};
+use crate::{
+    capabilities::CapabilityPolicy,
+    diagnostics::Redactor,
+    error::{AppError, ConfigurationReason},
+};
 
 mod http;
 pub use http::HttpConfig;
@@ -30,23 +34,23 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Result<Self, AppError> {
-        let read = |field| {
-            env::var(field).map_err(|error| {
-                AppError::configuration(
-                    field,
-                    match error {
-                        env::VarError::NotPresent => "is required; set this environment variable",
-                        env::VarError::NotUnicode(_) => "must contain valid Unicode",
-                    },
-                )
-            })
-        };
         let optional = |field| match env::var(field) {
             Ok(value) => Ok(Some(value)),
             Err(env::VarError::NotPresent) => Ok(None),
-            Err(env::VarError::NotUnicode(_)) => {
-                Err(AppError::configuration(field, "must contain valid Unicode"))
-            }
+            Err(env::VarError::NotUnicode(_)) => Err(AppError::configuration(
+                field,
+                ConfigurationReason::Invalid,
+                "must contain valid Unicode",
+            )),
+        };
+        let read = |field| {
+            optional(field)?.ok_or_else(|| {
+                AppError::configuration(
+                    field,
+                    ConfigurationReason::Missing,
+                    "is required; set this environment variable",
+                )
+            })
         };
         let capabilities = CapabilityPolicy::parse(
             optional("KOMODO_ALLOW_OPERATE")?.as_deref(),
@@ -84,6 +88,7 @@ impl Config {
                 {
                     return Err(AppError::configuration(
                         "KOMODO_HTTP_TOKENS",
+                        ConfigurationReason::Invalid,
                         "use inbound tokens distinct from the Core credentials",
                     ));
                 }
@@ -98,6 +103,7 @@ impl Config {
             Some(_) => {
                 return Err(AppError::configuration(
                     "KOMODO_TRANSPORT",
+                    ConfigurationReason::Invalid,
                     "use stdio or http",
                 ));
             }
@@ -107,7 +113,9 @@ impl Config {
 
     /// Takes values directly so tests never mutate the process environment.
     pub fn parse(address: &str, key: &str, secret: &str) -> Result<Self, AppError> {
-        let invalid_address = |reason| AppError::configuration("KOMODO_ADDRESS", reason);
+        let invalid_address = |correction| {
+            AppError::configuration("KOMODO_ADDRESS", ConfigurationReason::Invalid, correction)
+        };
         if !address.contains("://")
             || address.contains('\\')
             || address
@@ -147,10 +155,18 @@ impl Config {
         }
         for (field, value) in [("KOMODO_API_KEY", key), ("KOMODO_API_SECRET", secret)] {
             if value.trim().is_empty() {
-                return Err(AppError::configuration(field, "must not be empty"));
+                return Err(AppError::configuration(
+                    field,
+                    ConfigurationReason::Invalid,
+                    "must not be empty",
+                ));
             }
             HeaderValue::from_str(value).map_err(|_| {
-                AppError::configuration(field, "must contain only valid HTTP header characters")
+                AppError::configuration(
+                    field,
+                    ConfigurationReason::Invalid,
+                    "must contain only valid HTTP header characters",
+                )
             })?;
         }
         let redactor = Redactor::new([key.to_owned(), secret.to_owned()]);

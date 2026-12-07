@@ -101,14 +101,25 @@ reports `warn`, as in this HTTP example.
 {"timestamp":"2026-12-07T12:00:00+00:00","level":"warn","event":"server_ready","server":"komodo-mcp","version":"0.9.0","transport":"http","tool_count":0,"tools":[]}
 ```
 
-Invalid settings make the process exit nonzero before it contacts Core. It
-writes one `configuration_error` line with the setting and a safe reason. For
-a list entry it includes the position, starting at 1. This example shows a
-blank second entry.
+Invalid settings make the process exit nonzero before it contacts Core. The
+first validation failure produces one `configuration_error` JSON line on stderr
+with a UTC RFC 3339 timestamp and an `issues` array containing one item.
 
 ```json
-{"timestamp":"2026-12-07T12:00:00+00:00","level":"error","event":"configuration_error","setting":"KOMODO_DISABLED_TOOLS","entry":2,"reason":"is blank. Supply an exact tool name or unset the variable"}
+{"timestamp":"2026-12-07T12:00:00Z","level":"error","event":"configuration_error","issues":[{"setting":"KOMODO_DISABLED_TOOLS","position":2,"reason":"blank","message":"is blank. Supply an exact tool name or unset the variable"}]}
 ```
+
+Collectors can use `issues[].setting` for the public setting name and
+`issues[].reason` for the stable code. `issues[].position` is a one-based integer
+for a specific comma-separated entry and is omitted for a whole-setting error.
+Optional human guidance is in `issues[].message`.
+
+| Code | Meaning |
+| --- | --- |
+| `blank` | A tool selector entry is empty after trimming. An explicitly empty selector has position 1. |
+| `unknown` | A tool selector entry names an unregistered tool. |
+| `missing` | A required environment variable is absent, including `KOMODO_HTTP_TOKENS` when HTTP is selected. |
+| `invalid` | A supplied value or combination fails another rule, such as an unsupported transport or reuse of a Core credential as an HTTP bearer. |
 
 Startup records go to stderr independently of `RUST_LOG`. Other diagnostics
 use the configured tracing filter and credential redaction. On stdio, stdout

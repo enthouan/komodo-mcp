@@ -1,5 +1,7 @@
 #[path = "../examples/support/mod.rs"]
 mod demo;
+#[path = "support/startup.rs"]
+mod startup;
 
 use anyhow::{Result, ensure};
 use demo::{
@@ -220,14 +222,15 @@ async fn startup_and_scenario_failures_capture_safe_diagnostics_and_reap_resourc
         scenario::check_safe(&diagnostic)?;
         scenario::check_safe(&serde_json::to_string(&report.transcript)?)?;
         if matches!(config, Configuration::MissingSecret) {
+            assert!(!report.forced_kill);
+            assert!(report.transcript.is_empty());
             assert!(report.requests.is_empty());
-            assert_eq!(report.stderr.lines().count(), 1);
-            let record: Value = serde_json::from_str(&report.stderr)?;
-            assert_eq!(record["event"], expected);
-            assert_eq!(record["setting"], "KOMODO_API_SECRET");
-            assert_eq!(
-                record["reason"],
-                "is required; set this environment variable"
+            assert!(!report.stderr.contains(&report.address));
+            startup::assert_configuration_error(
+                &report.stderr,
+                "KOMODO_API_SECRET",
+                "missing",
+                None,
             );
         } else {
             assert!(diagnostic.contains(expected), "{diagnostic}");

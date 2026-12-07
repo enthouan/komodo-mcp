@@ -2,7 +2,10 @@ use std::collections::BTreeSet;
 
 use rmcp::handler::server::tool::ToolRouter;
 
-use crate::{error::AppError, server::KomodoServer};
+use crate::{
+    error::{AppError, ConfigurationReason},
+    server::KomodoServer,
+};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ToolSelection {
@@ -42,17 +45,19 @@ fn names(
 ) -> Result<BTreeSet<String>, AppError> {
     let mut tools = BTreeSet::new();
     for (offset, name) in raw.split(',').map(str::trim).enumerate() {
-        let invalid = |correction| AppError {
+        let invalid = |reason, correction| AppError {
             configuration_entry: Some(offset + 1),
-            ..AppError::configuration(field, correction)
+            ..AppError::configuration(field, reason, correction)
         };
         if name.is_empty() {
             return Err(invalid(
+                ConfigurationReason::Blank,
                 "is blank. Supply an exact tool name or unset the variable",
             ));
         }
         if !registry.has_route(name) {
             return Err(invalid(
+                ConfigurationReason::Unknown,
                 "is an unknown tool. Use an exact name from the full tool catalog",
             ));
         }
@@ -125,12 +130,9 @@ mod tests {
                 assert!(diagnostic.contains(&format!("{field} entry {position}")));
                 assert!(diagnostic.contains(cause));
                 assert!(!diagnostic.contains("NOT_AN_EXISTING_TOOL"));
-                assert!(
-                    serde_json::to_value(&error)
-                        .unwrap()
-                        .get("configuration_entry")
-                        .is_none()
-                );
+                let serialized = serde_json::to_value(&error).unwrap();
+                assert!(serialized.get("configuration_entry").is_none());
+                assert!(serialized.get("configuration_reason").is_none());
             }
         }
     }

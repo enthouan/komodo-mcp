@@ -1,7 +1,7 @@
 use std::{fmt, io, io::Write, sync::Arc};
 
 use aho_corasick::{AhoCorasick, AhoCorasickKind, MatchKind};
-use chrono::Utc;
+use chrono::{SecondsFormat, Utc};
 use rmcp::ServerHandler;
 use serde_json::json;
 use tracing_subscriber::fmt::MakeWriter;
@@ -33,16 +33,22 @@ pub fn server_ready(server: &KomodoServer, transport: &'static str) {
 
 /// Report validated error metadata even when configuration fails before tracing starts.
 pub fn configuration_error(error: &AppError) {
-    let mut record = json!({
-        "timestamp": Utc::now().to_rfc3339(),
+    let mut issue = json!({
+        "setting": error.field.expect("configuration error has a setting"),
+        "reason": error.configuration_reason.expect("configuration error has a reason"),
+    });
+    if let Some(position) = error.configuration_entry {
+        issue["position"] = json!(position);
+    }
+    if let Some(message) = error.correction {
+        issue["message"] = json!(message);
+    }
+    let record = json!({
+        "timestamp": Utc::now().to_rfc3339_opts(SecondsFormat::AutoSi, true),
         "level": "error",
         "event": "configuration_error",
-        "setting": error.field,
-        "reason": error.correction.unwrap_or(error.message),
+        "issues": [issue],
     });
-    if let Some(entry) = error.configuration_entry {
-        record["entry"] = json!(entry);
-    }
     let _ = writeln!(io::stderr().lock(), "{record}");
 }
 

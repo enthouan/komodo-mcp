@@ -2,7 +2,7 @@
 
 use rmcp::handler::server::tool::ToolRouter;
 
-use crate::error::AppError;
+use crate::error::{AppError, ConfigurationReason};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Capability {
@@ -33,6 +33,7 @@ pub(crate) fn parse_grant(field: &'static str, value: Option<&str>) -> Result<bo
         Some("true") => Ok(true),
         _ => Err(AppError::configuration(
             field,
+            ConfigurationReason::Invalid,
             "must be exactly true or false, or unset for false",
         )),
     }

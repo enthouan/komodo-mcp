@@ -16,7 +16,7 @@ use crate::{
     capabilities::{Capability, CapabilityPolicy},
     config::{Config, ToolSelection},
     diagnostics::Redactor,
-    error::{AppError, ErrorKind},
+    error::{AppError, ConfigurationReason, ErrorKind},
 };
 
 /// JSON body budget for evidence reads and execution replies, before typed decoding.
@@ -113,6 +113,7 @@ impl CoreClient {
         if policy.connect_timeout.is_zero() || policy.operation_timeout.is_zero() {
             return Err(AppError::configuration(
                 "RequestPolicy",
+                ConfigurationReason::Invalid,
                 "timeouts must be greater than zero",
             ));
         }

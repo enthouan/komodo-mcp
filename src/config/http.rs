@@ -4,7 +4,7 @@ use reqwest::Url;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
-use crate::error::AppError;
+use crate::error::{AppError, ConfigurationReason};
 
 const TOKENS: &str = "KOMODO_HTTP_TOKENS";
 const ORIGINS: &str = "KOMODO_HTTP_ALLOWED_ORIGINS";
@@ -18,9 +18,13 @@ pub struct HttpConfig {
 
 impl HttpConfig {
     pub fn parse_bind(bind: Option<&str>) -> Result<SocketAddr, AppError> {
-        bind.unwrap_or("127.0.0.1:3000")
-            .parse()
-            .map_err(|_| AppError::configuration("KOMODO_HTTP_BIND", "use an IP address and port"))
+        bind.unwrap_or("127.0.0.1:3000").parse().map_err(|_| {
+            AppError::configuration(
+                "KOMODO_HTTP_BIND",
+                ConfigurationReason::Invalid,
+                "use an IP address and port",
+            )
+        })
     }
 
     pub fn parse(
@@ -30,17 +34,22 @@ impl HttpConfig {
     ) -> Result<Self, AppError> {
         let bind = Self::parse_bind(bind)?;
         let mut token_digests = Vec::new();
-        for token in tokens.split(',').map(str::trim) {
+        for (offset, token) in tokens.split(',').map(str::trim).enumerate() {
             if !valid_bearer(token) {
-                return Err(AppError::configuration(
-                    TOKENS,
-                    "supply distinct 32–512 character bearer tokens, separated by commas",
-                ));
+                return Err(AppError {
+                    configuration_entry: Some(offset + 1),
+                    ..AppError::configuration(
+                        TOKENS,
+                        ConfigurationReason::Invalid,
+                        "supply distinct 32–512 character bearer tokens, separated by commas",
+                    )
+                });
             }
             let digest = Sha256::digest(token.as_bytes()).into();
             if token_digests.contains(&digest) || token_digests.len() >= 32 {
                 return Err(AppError::configuration(
                     TOKENS,
+                    ConfigurationReason::Invalid,
                     "use at most 32 distinct bearer tokens",
                 ));
             }
@@ -48,10 +57,12 @@ impl HttpConfig {
         }
         let mut allowed = Vec::new();
         if let Some(origins) = origins {
-            for entry in origins.split(',').map(str::trim) {
-                let origin = canonical_origin(entry).ok_or_else(|| {
-                    AppError::configuration(
+            for (offset, entry) in origins.split(',').map(str::trim).enumerate() {
+                let origin = canonical_origin(entry).ok_or_else(|| AppError {
+                    configuration_entry: Some(offset + 1),
+                    ..AppError::configuration(
                         ORIGINS,
+                        ConfigurationReason::Invalid,
                         "use exact HTTP or HTTPS origins with an optional port and no path",
                     )
                 })?;

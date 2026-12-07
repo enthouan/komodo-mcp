@@ -4,6 +4,7 @@ pub mod incident;
 pub mod inventory;
 pub mod operations;
 pub mod recovery;
+pub mod startup;
 
 use std::{
     collections::VecDeque,
@@ -52,6 +53,27 @@ pub fn binary(address: &str, settings: &[(&str, &str)]) -> tokio::process::Comma
         .envs(settings.iter().copied())
         .kill_on_drop(true);
     command
+}
+
+pub async fn failed_startup(mut command: tokio::process::Command) -> String {
+    let output = timeout(
+        TEST_TIMEOUT,
+        command.stdin(std::process::Stdio::null()).output(),
+    )
+    .await
+    .expect("configuration failure must exit promptly")
+    .unwrap();
+    assert!(
+        !output.status.success(),
+        "invalid configuration accepted at startup"
+    );
+    assert!(
+        output.stdout.is_empty(),
+        "configuration errors go to stderr"
+    );
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_safe(&stderr);
+    stderr
 }
 
 pub fn ready_events(stderr: &str) -> impl Iterator<Item = Value> + '_ {

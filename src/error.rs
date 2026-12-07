@@ -97,6 +97,16 @@ impl ErrorKind {
     }
 }
 
+/// Stable codes for startup configuration diagnostics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ConfigurationReason {
+    Blank,
+    Unknown,
+    Missing,
+    Invalid,
+}
+
 /// Only application-owned messages and selected, nonsensitive metadata survive.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -108,7 +118,9 @@ pub struct AppError {
     pub status: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub field: Option<&'static str>,
-    /// One-based startup configuration position. Never echo an unrecognized setting value.
+    #[serde(skip)]
+    pub(crate) configuration_reason: Option<ConfigurationReason>,
+    /// One-based startup configuration position.
     #[serde(skip)]
     pub configuration_entry: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -234,15 +246,21 @@ impl AppError {
             operation,
             status: status.map(|status| status.as_u16()),
             field: None,
+            configuration_reason: None,
             configuration_entry: None,
             correction: None,
             candidates: None,
         }
     }
 
-    pub(crate) fn configuration(field: &'static str, correction: &'static str) -> Self {
+    pub(crate) fn configuration(
+        field: &'static str,
+        reason: ConfigurationReason,
+        correction: &'static str,
+    ) -> Self {
         Self {
             field: Some(field),
+            configuration_reason: Some(reason),
             correction: Some(correction),
             ..Self::new(ErrorKind::Configuration, "configure", None)
         }

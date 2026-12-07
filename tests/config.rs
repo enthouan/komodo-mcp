@@ -1,31 +1,103 @@
-use komodo_mcp::{config::Config, error::ErrorKind};
+#[path = "support/http.rs"]
+mod http;
+mod support;
 
-#[test]
-fn http_startup_rejects_absent_or_reused_credentials_before_the_core_probe() {
+use komodo_mcp::{config::Config, error::ErrorKind};
+use support::{
+    operations::{Core, Options},
+    startup::assert_configuration_error,
+};
+
+const HTTP_SETTINGS: &[(&str, &str)] = &[
+    ("KOMODO_TRANSPORT", "http"),
+    ("KOMODO_HTTP_BIND", "127.0.0.1:0"),
+    ("KOMODO_HTTP_TOKENS", http::FIRST),
+];
+
+#[tokio::test]
+async fn http_startup_rejects_absent_or_reused_credentials_before_the_core_probe() {
     const CORE_SECRET: &str = "synthetic-core-secret-000000000000001";
     const CORE_KEY: &str = "synthetic-core-key-000000000000000001";
-    for tokens in [None, Some(CORE_KEY), Some(CORE_SECRET)] {
-        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_komodo-mcp"));
+    let core = Core::start(Options::default()).await;
+    for (tokens, reason) in [
+        (None, "missing"),
+        (Some(CORE_KEY), "invalid"),
+        (Some(CORE_SECRET), "invalid"),
+    ] {
+        let mut command = support::binary(&core.address, HTTP_SETTINGS);
         command
-            .env_clear()
-            .env("KOMODO_TRANSPORT", "http")
-            .env("KOMODO_ADDRESS", "http://127.0.0.1:1")
             .env("KOMODO_API_KEY", CORE_KEY)
             .env("KOMODO_API_SECRET", CORE_SECRET);
         if let Some(tokens) = tokens {
             command.env("KOMODO_HTTP_TOKENS", tokens);
+        } else {
+            command.env_remove("KOMODO_HTTP_TOKENS");
         }
-        let output = command.output().unwrap();
-        assert!(!output.status.success());
-        assert!(output.stdout.is_empty());
-        let diagnostic = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(diagnostic.lines().count(), 1);
-        let record: serde_json::Value = serde_json::from_str(&diagnostic).unwrap();
-        assert_eq!(record["event"], "configuration_error");
-        assert_eq!(record["setting"], "KOMODO_HTTP_TOKENS");
-        assert!(record.get("entry").is_none());
-        assert!(!diagnostic.contains(CORE_SECRET) && !diagnostic.contains(CORE_KEY));
-        assert!(!diagnostic.contains("GetVersion"));
+        let stderr = support::failed_startup(command).await;
+        assert_configuration_error(&stderr, "KOMODO_HTTP_TOKENS", reason, None);
+        http::assert_redacted(&stderr);
+        assert!(!stderr.contains(CORE_SECRET) && !stderr.contains(CORE_KEY));
+        assert!(!stderr.contains(&core.address));
+        assert!(core.requests().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn whole_setting_errors_fail_before_core_on_both_transports() {
+    const BAD_TRANSPORT: &str = "unsupported-fixture-transport";
+    const BAD_GRANT: &str = "unsupported-fixture-grant";
+    let core = Core::start(Options::default()).await;
+    for settings in [&[("KOMODO_TRANSPORT", "stdio")][..], HTTP_SETTINGS] {
+        for (setting, value, reason) in [
+            ("KOMODO_API_SECRET", None, "missing"),
+            ("KOMODO_API_SECRET", Some(""), "invalid"),
+            ("KOMODO_TRANSPORT", Some(BAD_TRANSPORT), "invalid"),
+            ("KOMODO_ALLOW_OPERATE", Some(BAD_GRANT), "invalid"),
+        ] {
+            let mut command = support::binary(&core.address, settings);
+            command.env("RUST_LOG", "off");
+            if let Some(value) = value {
+                command.env(setting, value);
+            } else {
+                command.env_remove(setting);
+            }
+            let stderr = support::failed_startup(command).await;
+            assert_configuration_error(&stderr, setting, reason, None);
+            http::assert_redacted(&stderr);
+            for rejected in [&core.address, BAD_TRANSPORT, BAD_GRANT] {
+                assert!(!stderr.contains(rejected));
+            }
+            assert!(
+                core.requests().is_empty(),
+                "{setting} must fail before Core"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn http_startup_distinguishes_invalid_settings_and_list_entries() {
+    const REJECTED: &str = "invalid-fixture-entry";
+    let core = Core::start(Options::default()).await;
+    let tokens = format!("{}, {REJECTED}", http::FIRST);
+    let origins = format!("{}, {REJECTED}", http::ORIGIN);
+    for (setting, value, position) in [
+        ("KOMODO_HTTP_BIND", REJECTED, None),
+        ("KOMODO_HTTP_TOKENS", tokens.as_str(), Some(2)),
+        ("KOMODO_HTTP_ALLOWED_ORIGINS", origins.as_str(), Some(2)),
+    ] {
+        let mut command = support::binary(&core.address, HTTP_SETTINGS);
+        command.env(setting, value);
+        let stderr = support::failed_startup(command).await;
+        assert_configuration_error(&stderr, setting, "invalid", position);
+        http::assert_redacted(&stderr);
+        for private in [&core.address, http::ORIGIN, REJECTED] {
+            assert!(!stderr.contains(private));
+        }
+        assert!(
+            core.requests().is_empty(),
+            "{setting} must fail before Core"
+        );
     }
 }
 
