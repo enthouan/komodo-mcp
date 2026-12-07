@@ -4,6 +4,7 @@ use std::{
     error::Error,
     future::{Future, IntoFuture},
     io,
+    net::SocketAddr,
     sync::{
         Arc, OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -322,6 +323,18 @@ pub async fn serve(
     version: CoreVersion,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
+    serve_with_ready(listener, config, client, version, shutdown, |_, _| {}).await
+}
+
+/// Notify the caller once the listener and MCP handlers can serve requests.
+pub async fn serve_with_ready(
+    listener: TcpListener,
+    config: HttpConfig,
+    client: CoreClient,
+    version: CoreVersion,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+    ready: impl FnOnce(SocketAddr, &KomodoServer),
+) -> io::Result<()> {
     let lifecycle = Arc::new(Lifecycle {
         shutdown: CancellationToken::new(),
         cleanup: TaskTracker::new(),
@@ -332,7 +345,8 @@ pub async fn serve(
         .with_json_response(true)
         .with_max_request_body_bytes(MAX_BODY_BYTES)
         .with_cancellation_token(lifecycle.shutdown.clone());
-    let bound_ip = listener.local_addr()?.ip();
+    let address = listener.local_addr()?;
+    let bound_ip = address.ip();
     let host = bound_ip.to_string();
     if !bound_ip.is_unspecified() && !sdk_config.allowed_hosts.contains(&host) {
         sdk_config.allowed_hosts.push(host);
@@ -376,6 +390,9 @@ pub async fn serve(
     let serving = axum::serve(listener, app)
         .with_graceful_shutdown(lifecycle.shutdown.clone().cancelled_owned())
         .into_future();
+    // Validated HTTP configuration has at least one principal. All share the
+    // same local grants and tool selection, including in isolated sessions.
+    ready(address, &state.principals[0].server);
     tokio::pin!(serving);
     let finished = tokio::select! {
         result = &mut serving => Some(result),

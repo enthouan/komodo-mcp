@@ -384,7 +384,7 @@ async fn exchange(process: &mut Process) -> Result<()> {
                 "wrong error code"
             );
             ensure!(
-                response.error.message == "tool not found",
+                response.error.message == "Tool not found",
                 "wrong error message"
             );
         }
@@ -588,6 +588,10 @@ async fn startup_failure(overrides: &[(&str, Option<&str>)], expected: &str) -> 
     ensure!(captured.stdout.is_empty(), "failed startup emitted stdout");
     let stderr = std::str::from_utf8(&captured.stderr)?;
     assert_safe(stderr);
+    ensure!(
+        support::ready_events(stderr).next().is_none(),
+        "failed startup emitted readiness"
+    );
     ensure!(
         stderr.contains(expected),
         "missing safe failure identifier: {stderr}"

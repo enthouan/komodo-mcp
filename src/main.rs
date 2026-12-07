@@ -5,8 +5,8 @@ use std::{fmt, process::ExitCode};
 use komodo_mcp::{
     client::{CoreClient, RequestPolicy},
     config::{Config, Transport},
-    diagnostics::SafeDiagnostics,
-    error::AppError,
+    diagnostics::{self, SafeDiagnostics},
+    error::{AppError, ErrorKind},
     server::KomodoServer,
 };
 use rmcp::{ServiceExt, service::QuitReason, transport::stdio};
@@ -48,6 +48,10 @@ async fn main() -> ExitCode {
     }
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
+        Err(StartupError::Core(error)) if error.kind == ErrorKind::Configuration => {
+            diagnostics::configuration_error(&error);
+            ExitCode::FAILURE
+        }
         Err(error) => {
             eprintln!("komodo-mcp failed: {error}");
             ExitCode::FAILURE
@@ -86,24 +90,33 @@ async fn run() -> Result<(), StartupError> {
         let listener = tokio::net::TcpListener::bind(http.bind())
             .await
             .map_err(|_| StartupError::Runtime("failed to bind the configured HTTP listener"))?;
-        let address = listener
-            .local_addr()
-            .map_err(|_| StartupError::Runtime("failed to inspect the HTTP listener"))?;
-        tracing::info!(%address, "starting komodo-mcp over HTTP");
-        return komodo_mcp::http::serve(listener, http, client, core_version, shutdown_signal())
-            .await
-            .map_err(|_| StartupError::Runtime("MCP service stopped on an HTTP transport error"));
+        return komodo_mcp::http::serve_with_ready(
+            listener,
+            http,
+            client,
+            core_version,
+            shutdown_signal(),
+            |address, server| {
+                diagnostics::server_ready(server, "http");
+                tracing::info!(%address, "starting komodo-mcp over HTTP");
+            },
+        )
+        .await
+        .map_err(|_| StartupError::Runtime("MCP service stopped on an HTTP transport error"));
     }
 
+    let server = KomodoServer {
+        client: client.clone(),
+        core_version,
+    };
+    let transport = stdio();
+    diagnostics::server_ready(&server, "stdio");
     tracing::info!("starting komodo-mcp over stdio");
     let outcome = async {
-        let service = KomodoServer {
-            client: client.clone(),
-            core_version,
-        }
-        .serve(stdio())
-        .await
-        .map_err(|_| StartupError::Runtime("failed to initialize MCP service over stdio"))?;
+        let service = server
+            .serve(transport)
+            .await
+            .map_err(|_| StartupError::Runtime("failed to initialize MCP service over stdio"))?;
 
         match service
             .waiting()

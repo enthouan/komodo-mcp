@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
     net::TcpListener,
-    process::Child,
+    process::{Child, Command},
     sync::oneshot,
     task::JoinHandle,
     time::timeout,
@@ -244,12 +244,17 @@ impl Server {
 
 pub struct Binary {
     pub http: Http,
+    pub readiness: Value,
     child: Child,
-    diagnostics: JoinHandle<()>,
+    diagnostics: JoinHandle<String>,
 }
 impl Binary {
     pub async fn start(address: &str, settings: &[(&str, &str)]) -> Self {
-        let mut child = super::support::binary(address, settings)
+        Self::start_command(super::support::binary(address, settings)).await
+    }
+
+    pub async fn start_command(mut command: Command) -> Self {
+        let mut child = command
             .env("KOMODO_TRANSPORT", "http")
             .env("KOMODO_HTTP_BIND", "127.0.0.1:0")
             .env("KOMODO_HTTP_TOKENS", format!("{FIRST},{SECOND}"))
@@ -259,41 +264,53 @@ impl Binary {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
-        let address = timeout(DEADLINE, async {
-            while let Some(line) = lines.next_line().await.unwrap() {
-                assert_redacted(&line);
+        let mut reader = BufReader::new(child.stderr.take().unwrap());
+        let mut address = None;
+        let mut ready = false;
+        let mut stderr = timeout(
+            DEADLINE,
+            super::support::read_startup_diagnostics(&mut reader, |line| {
+                assert_redacted(line);
                 if line.contains("starting komodo-mcp over HTTP") {
-                    return line
-                        .split_whitespace()
-                        .find_map(|part| part.strip_prefix("address="))
-                        .and_then(|addr| addr.parse::<SocketAddr>().ok())
-                        .expect("bound address in readiness log");
+                    address = Some(
+                        line.split_whitespace()
+                            .find_map(|part| part.strip_prefix("address="))
+                            .and_then(|addr| addr.parse::<SocketAddr>().ok())
+                            .expect("bound address in HTTP startup log"),
+                    );
                 }
-            }
-            panic!("binary exited before listening");
-        })
+                ready |= super::support::ready_events(line).next().is_some();
+                ready && address.is_some()
+            }),
+        )
         .await
-        .unwrap();
+        .expect("HTTP address and readiness before initialization");
+        let readiness = super::support::ready_events(&stderr).next().unwrap();
         let diagnostics = tokio::spawn(async move {
-            while let Some(line) = lines.next_line().await.unwrap() {
-                assert_redacted(&line);
+            loop {
+                let start = stderr.len();
+                if reader.read_line(&mut stderr).await.unwrap() == 0 {
+                    break;
+                }
+                assert_redacted(&stderr[start..]);
             }
+            stderr
         });
         Self {
-            http: Http::new(address),
+            http: Http::new(address.unwrap()),
+            readiness,
             child,
             diagnostics,
         }
     }
 
-    pub async fn finish(mut self) {
+    pub async fn finish(mut self) -> String {
         self.child.start_kill().unwrap();
         let output = timeout(DEADLINE, self.child.wait_with_output())
             .await
             .unwrap()
             .unwrap();
         assert!(output.stdout.is_empty());
-        timeout(DEADLINE, self.diagnostics).await.unwrap().unwrap();
+        timeout(DEADLINE, self.diagnostics).await.unwrap().unwrap()
     }
 }

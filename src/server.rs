@@ -1,7 +1,10 @@
 use rmcp::{
-    RoleServer, ServerHandler,
-    handler::server::tool::schema_for_input,
-    model::{CallToolResult, Implementation, JsonObject, ServerCapabilities, ServerConfig},
+    ErrorData, RoleServer, ServerHandler,
+    handler::server::tool::{ToolCallContext, ToolRouter, schema_for_input},
+    model::{
+        CallToolRequestParams, CallToolResponse, CallToolResult, Implementation, JsonObject,
+        ServerCapabilities, ServerConfig,
+    },
     service::RequestContext,
     tool, tool_handler, tool_router,
 };
@@ -18,7 +21,7 @@ pub struct KomodoServer {
 }
 
 impl KomodoServer {
-    fn enabled_tools(&self) -> rmcp::handler::server::tool::ToolRouter<Self> {
+    pub(crate) fn enabled_tools(&self) -> ToolRouter<Self> {
         restrict_router(Self::tool_router(), self.client.capabilities(), |name| {
             if self.client.selects_tool(name) {
                 Self::tool_capability(name)
@@ -1614,5 +1617,19 @@ impl ServerHandler for KomodoServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_server_info(
             Implementation::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")),
         )
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let router = self.enabled_tools();
+        if !router.has_route(&request.name) {
+            return Err(ErrorData::invalid_params("Tool not found", None));
+        }
+        router
+            .call(ToolCallContext::new(self, request, context))
+            .await
     }
 }

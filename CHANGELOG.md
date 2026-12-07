@@ -15,6 +15,7 @@ notes: short, categorized bullets with links to the relevant pull requests.
 
 ### Changed
 
+- Report the advertised tool catalog and configuration failures at startup, and return `Tool not found` for both hidden and unknown tool names. ([Runtime configuration](docs/reference/runtime.md#startup-diagnostics-and-hidden-tools))
 - Run the same digest-pinned image over Docker stdio or authenticated Compose HTTP. ([Docker stdio and Compose installation](https://komodo-mcp.com/getting-started/) · [#154](https://github.com/enthouan/komodo-mcp/pull/154), [#169](https://github.com/enthouan/komodo-mcp/pull/169))
 - Build from the tagged source using pinned online dependencies. Releases use GitHub's automatic source ZIP and tarball with zero uploaded assets. ([Build and launch](https://komodo-mcp.com/getting-started/stdio/#build-and-launch) · [#171](https://github.com/enthouan/komodo-mcp/pull/171))
 

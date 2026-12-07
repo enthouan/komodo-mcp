@@ -11,9 +11,9 @@ use rmcp::{
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use tokio::time::timeout;
+use tokio::{process::Command, time::timeout};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Transport {
     Stdio,
     Http,
@@ -27,13 +27,18 @@ pub enum Peer {
 
 impl Transport {
     pub async fn connect(self, address: &str, settings: &[(&str, &str)]) -> Peer {
+        self.connect_command(crate::support::binary(address, settings))
+            .await
+    }
+
+    pub async fn connect_command(self, command: Command) -> Peer {
         match self {
             Self::Stdio => {
-                let (process, session) = Process::start_with_settings(address, settings).await;
+                let (process, session) = Process::start_command(command).await;
                 Peer::Stdio(process, Box::new(session))
             }
             Self::Http => {
-                let process = Binary::start(address, settings).await;
+                let process = Binary::start_command(command).await;
                 let session = process.http.session(FIRST, None).await;
                 Peer::Http(process, session)
             }
@@ -107,7 +112,7 @@ impl Peer {
         call.structured_content.unwrap()
     }
 
-    pub async fn finish(self) {
+    pub async fn finish(self) -> String {
         match self {
             Self::Stdio(p, s) => p.finish(*s).await,
             Self::Http(p, _) => p.finish().await,

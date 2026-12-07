@@ -19,7 +19,11 @@ fn http_startup_rejects_absent_or_reused_credentials_before_the_core_probe() {
         assert!(!output.status.success());
         assert!(output.stdout.is_empty());
         let diagnostic = String::from_utf8(output.stderr).unwrap();
-        assert!(diagnostic.contains("KOMODO_HTTP_TOKENS"));
+        assert_eq!(diagnostic.lines().count(), 1);
+        let record: serde_json::Value = serde_json::from_str(&diagnostic).unwrap();
+        assert_eq!(record["event"], "configuration_error");
+        assert_eq!(record["setting"], "KOMODO_HTTP_TOKENS");
+        assert!(record.get("entry").is_none());
         assert!(!diagnostic.contains(CORE_SECRET) && !diagnostic.contains(CORE_KEY));
         assert!(!diagnostic.contains("GetVersion"));
     }

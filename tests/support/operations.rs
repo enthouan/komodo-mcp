@@ -39,7 +39,13 @@ use rmcp::{
     service::{ClientLifecycleMode, RunningService},
 };
 use serde_json::{Value, json};
-use tokio::{io::AsyncReadExt, net::TcpListener, process::Child, task::JoinHandle, time::timeout};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    net::TcpListener,
+    process::{Child, Command},
+    task::JoinHandle,
+    time::timeout,
+};
 
 use super::{
     KEY, SECRET,
@@ -705,8 +711,10 @@ pub async fn close(mut session: Session, mut task: Task) {
 }
 pub struct Process {
     child: Child,
+    pub readiness: Value,
     stderr: Arc<Mutex<Vec<u8>>>,
-    _reader: Task,
+    stderr_reader: Task,
+    stdout_reader: Task,
 }
 impl Process {
     pub async fn start(core: &Core, operate: bool) -> (Self, Session) {
@@ -755,16 +763,30 @@ impl Process {
     }
 
     pub async fn start_with_settings(address: &str, settings: &[(&str, &str)]) -> (Self, Session) {
-        let mut child = super::binary(address, settings)
+        Self::start_command(super::binary(address, settings)).await
+    }
+
+    pub async fn start_command(mut command: Command) -> (Self, Session) {
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let mut pipe = child.stderr.take().unwrap();
-        let stderr = Arc::new(Mutex::new(vec![]));
+        // Observe a complete stderr readiness line before the SDK sends initialize.
+        let mut pipe = BufReader::new(child.stderr.take().unwrap());
+        let startup = timeout(
+            DEADLINE,
+            super::read_startup_diagnostics(&mut pipe, |line| {
+                super::ready_events(line).next().is_some()
+            }),
+        )
+        .await
+        .expect("stdio readiness before initialization");
+        let readiness = super::ready_events(&startup).next().unwrap();
+        let stderr = Arc::new(Mutex::new(startup.into_bytes()));
         let captured = stderr.clone();
-        let reader = Task(tokio::spawn(async move {
+        let stderr_reader = Task(tokio::spawn(async move {
             let mut buf = [0; 4096];
             loop {
                 let n = pipe.read(&mut buf).await.unwrap();
@@ -776,7 +798,18 @@ impl Process {
                 c.extend_from_slice(&buf[..keep]);
             }
         }));
-        let stdout = child.stdout.take().unwrap();
+        let (stdout, mut client_in) = tokio::io::duplex(64 * 1024);
+        let mut pipe = BufReader::new(child.stdout.take().unwrap());
+        let stdout_reader = Task(tokio::spawn(async move {
+            let mut frame = Vec::new();
+            while pipe.read_until(b'\n', &mut frame).await.unwrap() != 0 {
+                assert!(frame.ends_with(b"\n"), "incomplete stdout frame");
+                let message: Value = serde_json::from_slice(&frame).expect("JSON on stdio stdout");
+                assert_eq!(message["jsonrpc"], "2.0", "JSON-RPC on stdio stdout");
+                let _ = client_in.write_all(&frame).await;
+                frame.clear();
+            }
+        }));
         let stdin = child.stdin.take().unwrap();
         let config = ClientConfig::new(
             ClientCapabilities::default(),
@@ -793,8 +826,10 @@ impl Process {
         (
             Self {
                 child,
+                readiness,
                 stderr,
-                _reader: reader,
+                stderr_reader,
+                stdout_reader,
             },
             session,
         )
@@ -804,7 +839,11 @@ impl Process {
         self.child.start_kill().unwrap();
         let status = timeout(SHUTDOWN, self.child.wait()).await.unwrap().unwrap();
         let _ = timeout(SHUTDOWN, session.close()).await.unwrap();
-        timeout(SHUTDOWN, &mut self._reader.0)
+        timeout(SHUTDOWN, &mut self.stderr_reader.0)
+            .await
+            .unwrap()
+            .unwrap();
+        timeout(SHUTDOWN, &mut self.stdout_reader.0)
             .await
             .unwrap()
             .unwrap();
@@ -812,10 +851,10 @@ impl Process {
         assert!(self.child.id().is_none());
         super::assert_safe(std::str::from_utf8(&self.stderr.lock().unwrap()).unwrap());
     }
-    pub async fn finish(self, session: Session) {
-        self.finish_excluding(session, &[]).await;
+    pub async fn finish(self, session: Session) -> String {
+        self.finish_excluding(session, &[]).await
     }
-    pub async fn finish_excluding(mut self, mut session: Session, forbidden: &[&str]) {
+    pub async fn finish_excluding(mut self, mut session: Session, forbidden: &[&str]) -> String {
         let result = timeout(SHUTDOWN, session.close()).await;
         if result.is_err() {
             self.child.start_kill().unwrap();
@@ -827,21 +866,26 @@ impl Process {
                 timeout(SHUTDOWN, self.child.wait()).await.unwrap().unwrap()
             }
         };
-        timeout(SHUTDOWN, &mut self._reader.0)
+        timeout(SHUTDOWN, &mut self.stderr_reader.0)
+            .await
+            .unwrap()
+            .unwrap();
+        timeout(SHUTDOWN, &mut self.stdout_reader.0)
             .await
             .unwrap()
             .unwrap();
         assert!(result.unwrap().is_ok());
         assert!(status.success());
         assert!(self.child.id().is_none());
-        super::assert_safe(std::str::from_utf8(&self.stderr.lock().unwrap()).unwrap());
-        let captured = self.stderr.lock().unwrap();
-        let captured = std::str::from_utf8(&captured).unwrap();
+        let captured =
+            String::from_utf8(std::mem::take(&mut *self.stderr.lock().unwrap())).unwrap();
+        super::assert_safe(&captured);
         for value in forbidden {
             assert!(
                 !captured.contains(value),
                 "configuration input leaked to diagnostics"
             );
         }
+        captured
     }
 }
