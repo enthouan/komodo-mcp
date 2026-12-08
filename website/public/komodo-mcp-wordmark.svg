@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="194" height="32" viewBox="0 0 194 32" role="img" aria-labelledby="title">
+  <title id="title">Komodo MCP</title>
+  <style>
+    text { fill: #1b2430; font: 600 22px system-ui, sans-serif; }
+    @media (prefers-color-scheme: dark) { text { fill: #f1f5f9; } }
+  </style>
+  <svg aria-hidden="true" x="0" y="3" width="26" height="26" viewBox="0 0 64 64">
+    <rect width="64" height="64" rx="14" fill="#047857" />
+    <rect x="13" y="14" width="38" height="10" rx="3" fill="#fff" />
+    <rect x="13" y="27" width="38" height="10" rx="3" fill="#fff" />
+    <rect x="13" y="40" width="38" height="10" rx="3" fill="#fff" />
+    <circle cx="19.5" cy="19" r="2.25" fill="#047857" />
+    <circle cx="19.5" cy="32" r="2.25" fill="#047857" />
+    <circle cx="19.5" cy="45" r="2.25" fill="#047857" />
+  </svg>
+  <text x="35" y="24">Komodo MCP</text>
+</svg>
