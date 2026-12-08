@@ -31,7 +31,7 @@ Use an empty working directory, Git, Python 3.11+ and a GitHub CLI with `gh atte
      --index-digest "$index_digest" --output ghcr-evidence
    ```
 
-A successful result lists the evidence manifest digest and two verified workflow invocations. The source filename and hash in `native.subjects` identify the internal vendored build input; they are not hashes of GitHub's automatic downloads. Check the index and both platform digests in `oci.subjects`. Use `ghcr.io/enthouan/komodo-mcp@sha256:…` with the verified index digest for installation. If the release enables Docker Hub, wait until the mirror's exact tag has been verified, then repeat the command with `--registry "docker.io/$repo" --output hub-evidence`. Both results must identify the same evidence manifest, subjects and signing runs.
+A successful result lists the evidence manifest digest and two verified workflow invocations. The source filename and hash in `native.subjects` identify the internal vendored build input. GitHub generates its ZIP and tarball separately. Check the index and both platform digests in `oci.subjects`. Use `ghcr.io/enthouan/komodo-mcp@sha256:…` with the verified index digest for installation. Once a release's Docker Hub mirror has passed public verification, you can repeat this check with `--registry "docker.io/$repo" --output hub-evidence`. Both results must identify the same evidence manifest, subjects and signing runs.
 
 The optional `--source` argument verifies a separately obtained internal build-input archive against its signed hash. It is unnecessary for normal image verification. [Recreate the source inputs and notices](distribution.md#recreate-the-images-source-inputs-and-notices) describes their pinned sources.
 
@@ -51,3 +51,5 @@ The verifier uses `gh attestation verify` on each inventory and its bundle. It r
 ## Maintainer verification and recovery
 
 The candidate workflows retain their unsigned input and signed output as separate Actions artifacts. The authorized publisher checks the immutable artifact identities and signatures, publishes the tested image by digest and records the source input and evidence manifest identities in the publication receipt. Use `scripts/release.py verify` with that receipt for independent read-back, including zero uploaded assets and both automatic downloads' embedded commit identities. A matching retry reuses already published evidence. A conflicting immutable evidence tag stops publication for inspection. The signed public files remain available in the registry when the workflow artifacts expire. Historical releases use their original receipts and asset sets. [Release procedure](https://github.com/enthouan/komodo-mcp/blob/main/.agents/skills/komodo-mcp-release/SKILL.md)
+
+See the [Docker Hub runbook](releases/dockerhub.md#verify-published-main) for the independent check of a published main build at `latest`.

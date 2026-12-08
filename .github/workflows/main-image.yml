@@ -1,0 +1,66 @@
+name: Publish main image
+
+on:
+  workflow_run:
+    workflows: [Container distribution]
+    branches: [main]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  ghcr:
+    if: >-
+      vars.PUBLISH_MAIN_IMAGES == 'true' &&
+      github.repository == 'enthouan/komodo-mcp' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.path == '.github/workflows/container-distribution.yml' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
+    permissions:
+      actions: read
+      contents: read
+      attestations: read
+      packages: write
+    concurrency:
+      group: dockerhub-komodo-mcp-writer
+      queue: max
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      revision: ${{ steps.promote.outputs.revision }}
+      digest: ${{ steps.promote.outputs.digest }}
+      source_sha256: ${{ steps.promote.outputs.source_sha256 }}
+      evidence_digest: ${{ steps.promote.outputs.evidence_digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the exact signed candidate and promote GHCR latest
+        id: promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: python3 scripts/main_image.py
+
+  dockerhub:
+    needs: ghcr
+    if: needs.ghcr.outputs.digest != ''
+    permissions:
+      contents: read
+      attestations: read
+    uses: ./.github/workflows/dockerhub.yml
+    secrets:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+    with:
+      tag: latest
+      revision: ${{ needs.ghcr.outputs.revision }}
+      digest: ${{ needs.ghcr.outputs.digest }}
+      source_sha256: ${{ needs.ghcr.outputs.source_sha256 }}
+      evidence_digest: ${{ needs.ghcr.outputs.evidence_digest }}
+      publish: true

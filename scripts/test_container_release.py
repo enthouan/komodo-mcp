@@ -30,7 +30,7 @@ def tar_bytes(files, modes=None):
     return output.getvalue()
 
 
-def build_fixture(root, *, ca=TEST_CA, missing=None, modes=None, attached=False, wrong_subject=False):
+def build_fixture(root, *, ca=TEST_CA, missing=None, modes=None, attached=False, wrong_subject=False, main=False):
     blobs = {}
 
     def descriptor(value, media):
@@ -42,12 +42,18 @@ def build_fixture(root, *, ca=TEST_CA, missing=None, modes=None, attached=False,
     platforms = {}
     children = []
     native = []
+    source = oci.selected_source(VERSION, REVISION if main else None)
+    build = {"version": VERSION, "revision": REVISION, "run_id": 17, "run_attempt": 2}
+    annotations = {oci.DESCRIPTION: source}
+    if main:
+        build["run_number"] = 53
+        annotations = oci.main_annotations(build) | {oci.DESCRIPTION: oci.listing(VERSION, REVISION)}
     labels = {
         "org.opencontainers.image.revision": REVISION,
         "org.opencontainers.image.version": VERSION,
         "org.opencontainers.image.licenses": "GPL-3.0-or-later",
         "org.opencontainers.image.source": "https://github.com/" + oci.REPOSITORY,
-        "org.opencontainers.image.description": oci.source_url(VERSION),
+        "org.opencontainers.image.description": "Self-hosted Komodo MCP. Corresponding source: " + source,
     }
     for platform, target in oci.TARGETS.items():
         arch = platform.split("/")[1]
@@ -58,7 +64,7 @@ def build_fixture(root, *, ca=TEST_CA, missing=None, modes=None, attached=False,
         files.update(
             {oci.DOCS + "/" + name: name.encode() for name in [*oci.LEGAL, "ca/LICENSE", "ca/NOTICE"]}
         )
-        files[oci.DOCS + "/SOURCE.txt"] = oci.source_url(VERSION).encode()
+        files[oci.DOCS + "/SOURCE.txt"] = oci.source_instructions(VERSION, REVISION if main else None).encode()
         if missing:
             files.pop(missing)
         layer = tar_bytes({name[1:]: data for name, data in files.items()}, modes)
@@ -117,7 +123,7 @@ def build_fixture(root, *, ca=TEST_CA, missing=None, modes=None, attached=False,
             "schemaVersion": 2,
             "mediaType": oci.INDEX,
             "manifests": children,
-            "annotations": {"org.opencontainers.image.description": oci.source_url(VERSION)},
+            "annotations": annotations,
         },
         oci.INDEX,
     )
@@ -128,8 +134,7 @@ def build_fixture(root, *, ca=TEST_CA, missing=None, modes=None, attached=False,
     receipt = {
         "schema_version": 1,
         "repository": oci.REPOSITORY,
-        "revision": REVISION,
-        "version": VERSION,
+        **build,
         "native_run": {
             "run_id": 15,
             "run_attempt": 3,
@@ -137,20 +142,17 @@ def build_fixture(root, *, ca=TEST_CA, missing=None, modes=None, attached=False,
             "artifact_id": 34,
             "artifact_digest": "sha256:" + "1" * 64,
         },
-        "run_id": 17,
-        "run_attempt": 2,
-        "image": oci.public_ref(VERSION),
-        "source_url": oci.source_url(VERSION),
+        "image": oci.MAIN_IMAGE if main else oci.public_ref(VERSION),
+        "source_url": source,
         "archive": {"name": oci.ARCHIVE, "bytes": archive.stat().st_size, "sha256": oci.sha_file(archive)},
         "index_digest": index["digest"],
         "platforms": platforms,
     }
-    (root / oci.RECEIPT).write_text(json.dumps(receipt))
     legal = [
         {"kind": kind, "name": name, "sha256": hashlib.sha256(name.encode()).hexdigest()}
         for kind, name in [("license", "LICENSE"), ("notices", "THIRD-PARTY-NOTICES")]
     ]
-    return receipt, {
+    distribution = {
         "repository": oci.REPOSITORY,
         "version": VERSION,
         "revision": REVISION,
@@ -158,6 +160,12 @@ def build_fixture(root, *, ca=TEST_CA, missing=None, modes=None, attached=False,
         "run_attempt": 3,
         "files": native + legal,
     }
+    if main:
+        receipt.update(schema_version=2, runtime={}, index_size=index["size"], source_sha256="e" * 64)
+        distribution.update(schema_version=2)
+        distribution["files"].append({"kind": "source", "sha256": receipt["source_sha256"]})
+    (root / oci.RECEIPT).write_text(json.dumps(receipt))
+    return receipt, distribution
 
 
 class CandidateChecks(unittest.TestCase):
@@ -187,6 +195,21 @@ class CandidateChecks(unittest.TestCase):
         self.distribution["files"][1]["executable_sha256"] = "0" * 64
         with self.assertRaisesRegex(ValueError, "executable bytes"):
             self.load()
+
+    def test_main_archive_binds_the_revision_and_run_before_publication(self):
+        receipt, _ = build_fixture(self.root, attached=True, main=True)
+        index, platforms = oci.inspect_archive(
+            self.root / oci.ARCHIVE, version=VERSION, revision=REVISION, source_layout=True, main_record=receipt)
+        self.assertEqual(index["digest"], receipt["index_digest"])
+        self.assertEqual(platforms, receipt["platforms"])
+        with self.assertRaisesRegex(ValueError, "another revision or run"):
+            oci.inspect_archive(self.root / oci.ARCHIVE, version=VERSION, revision=REVISION, source_layout=True,
+                                main_record=receipt | {"run_attempt": 1})
+        with self.assertRaisesRegex(ValueError, "matching source URL"):
+            oci.inspect_archive(self.root / oci.ARCHIVE, version=VERSION, revision=REVISION, source_layout=True)
+        with self.assertRaisesRegex(ValueError, "destination differs"):
+            oci.validate_receipt(receipt | {"source_url": oci.source_url(VERSION)}, version=VERSION,
+                                 revision=REVISION, main=True, allow_pending=True)
 
     def test_runtime_seals_the_image_only_after_both_transports_on_both_platforms(self):
         receipt, self.distribution = build_fixture(self.root, attached=True)

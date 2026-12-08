@@ -15,8 +15,10 @@ native downloads. For v1.0.0 and later, GitHub provides the automatic ZIP and ta
 The Releases API must report zero uploaded assets. GHCR is the default image registry.
 The authoritative publisher is
 `python3 scripts/release.py publish`; there is no automatic release workflow.
-Candidate CI cannot publish GitHub Releases or GHCR tags. On trusted main builds its isolated signing jobs can obtain a short-lived OIDC identity for Sigstore. Do not introduce a second publisher. Run
-one authorized publication sequence at a time.
+Candidate CI uses read-only permissions apart from isolated Sigstore signing on
+protected main. The separate trusted main promotion job publishes the verified
+commit-addressed image at GHCR `latest`. Run one authorized exact-version
+publication sequence at a time.
 
 Honor the user's existing authorization for the exact release:
 
@@ -40,23 +42,29 @@ for a particular merge or publication in that session's evidence.
 
 ### Docker Hub publishing
 
-Select `--dockerhub-mirror` on the primary v1+ `publish` command when the cut includes
-the optional Docker Hub mirror. The publisher records that selection and links Docker Hub
-in the installation section. Record the mirror as pending until its exact tag and digest
-pass anonymous verification. After primary publication and receipt-based verification, use the same
-release helper to dispatch a read-only Docker Hub preview. The `dockerhub` command rechecks the
-original publication receipt, including the verified GHCR digest, before dispatch.
+For new stable v1+ releases, `publish` verifies the release's exact GHCR index
+and evidence, adds the numeric GHCR version tag and dispatches the `dockerhub`
+preview and protected writer. The writer publishes the matching exact Hub tag
+from that index. A v1+ prerelease can opt into its exact mirror with
+`--dockerhub-mirror`. The primary receipt records the mirror as pending, and a
+separate dispatch record identifies the Hub workflow. Independently verify the
+primary receipt and review the preview before approving the deployment. Publish
+Hub installation instructions after anonymous verification.
+
+Use the same release helper to preview or recover an exact Hub version from its
+original publication receipt.
 
 ```sh
 python3 scripts/release.py dockerhub --version X.Y.Z --commit CAPTURED_MERGED_SHA \
   --receipt target/release-publication.json
 ```
 
-When the release authorization includes the Docker Hub copy, add `--authorized`. Only the manually dispatched
-writer bound to the protected `dockerhub` environment receives the Docker Hub credential.
-It publishes the verified GHCR image by digest. The primary tag, GitHub Release and GHCR image are
-published exclusively by `release.py publish`. Record the Docker Hub publication result independently.
-See [the Docker Hub runbook](../../../docs/releases/dockerhub.md) for recovery and public acceptance.
+For authorized recovery, add `--authorized`. The writer in the protected
+`dockerhub` environment receives the dedicated Hub credential after reviewer
+approval. Record its publication result independently from the primary receipt.
+The main publication workflow owns both `latest` aliases and supplies its
+verified GHCR digest to the same Hub writer. See [the Docker Hub runbook](../../../docs/releases/dockerhub.md)
+for owner setup, cutover, recovery and public acceptance.
 
 ## Tools and initial inspection
 
@@ -159,8 +167,8 @@ Source and the versioned GHCR image. The adapter from #41 must be present
 before a packaged release can be published. For v1.0.0 and later the publisher appends
 `### Installation` with the versioned GHCR command, platforms, installation, client
 and source guides, followed by `### Verification` with the verified image digest,
-source tag, commit and verification guide. Include the optional Docker Hub link
-when the mirror is selected for this cut. The
+source tag, commit and verification guide. Preserve the original release body
+when verifying or recovering an archived receipt. The
 SHA-256 of the reviewed changelog section and the resulting public body belong
 in the verification record.
 
@@ -307,9 +315,10 @@ authenticated Compose HTTP. Check stdin EOF, successful container removal,
 Compose health, and rejection of missing and incorrect bearers. Promote the
 tested index by digest. Read back the index and the two platform digests anonymously.
 
-The v5 receipt binds the tagged source links, mirror selection, signed internal build
+The receipt binds the tagged source links, mirror selection, signed internal build
 input hash, actual runtime version, image index, platform digests and workflow
-runs to the release commit. The public OCI
+runs to the release commit. New v6 stable receipts also record the verified numeric
+GHCR alias. The public OCI
 artifact at `ghcr.io/enthouan/komodo-mcp:sha256-<index hex>.evidence` carries
 both CycloneDX SBOMs and both signed provenance bundles. Verify its subject,
 manifest and layer digests, then authenticate each signed scope against its

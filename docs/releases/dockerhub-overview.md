@@ -9,7 +9,7 @@ docker pull docker.io/enthouan/komodo-mcp:1.0.0
 docker pull docker.io/enthouan/komodo-mcp@VERIFIED_INDEX_DIGEST
 ```
 
-The version tag is immutable. `latest` tracks the newest eligible stable release. Use the verified digest pin in your MCP client entry or set it as `KOMODO_MCP_IMAGE` in Compose.
+The version tag is immutable and uses the same digest as GHCR's numeric version tag. `latest` tracks the successfully published build of protected `main`. Use the verified stable digest pin in your MCP client entry or set it as `KOMODO_MCP_IMAGE` in Compose.
 
 ## Verify the image and source
 

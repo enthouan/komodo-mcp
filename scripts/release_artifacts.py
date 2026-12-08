@@ -72,16 +72,18 @@ def api_file(endpoint, output, *, binary=False):
             raise CommandError(f"GitHub download failed for {endpoint}") from error
 
 
-def candidate_run(github, run_id, revision, workflow):
+def candidate_run(github, run_id, revision, workflow, *, attempt=None):
     require(type(run_id) is int and run_id > 0, f"a positive Actions run ID is required for {workflow}")
     run = github.api(f"actions/runs/{run_id}")
     require(run["id"] == run_id and run["path"] == f".github/workflows/{workflow}.yml"
             and run["head_sha"] == revision and run["head_branch"] == "main"
             and run["event"] in ("push", "workflow_dispatch")
-            and run["repository"]["full_name"] == REPO and run["head_repository"]["full_name"] == REPO
+            and run["repository"]["full_name"] == REPO
+            and (run.get("head_repository") or {}).get("full_name") == REPO
             and run["status"] == "completed" and run["conclusion"] == "success"
             and type(run["run_attempt"]) is int and run["run_attempt"] > 0,
             f"{workflow} candidate must be a successful run on the captured main revision")
+    require(attempt is None or run["run_attempt"] == attempt, f"{workflow} run attempt was superseded")
     return run
 
 
@@ -148,28 +150,39 @@ class Packages:
                 for scope in stable_evidence.WORKFLOWS for name in stable_evidence.names(scope)}
 
     @classmethod
-    def download(cls, github, root, revision, version, native_run, oci_run, *, rehearsal=False):
-        schema = 2 if rehearsal or stable_evidence.required(version) else 1
+    def download(cls, github, root, revision, version, native_run, oci_run, *, rehearsal=False, main_attempt=None):
+        main = main_attempt is not None
+        schema = 2 if main or rehearsal or stable_evidence.required(version) else 1
         registry = container_api()
         native = root / "native"
         oci = root / "oci"
+        oci_files = {"candidate.oci.tar", "oci-receipt.json"}
+        if main:
+            selected = candidate_run(github, oci_run, revision, "container-distribution", attempt=main_attempt)
+            oci_run = acquire_run_artifact(github, oci, selected, f"komodo-mcp-oci-main-{revision}-{main_attempt}", oci_files)
+            receipt = registry.validate_receipt(json.loads((oci / registry.RECEIPT).read_bytes()),
+                                                revision=revision, version=version, main=True)
+            require(receipt["run_number"] == selected["run_number"], "main index belongs to a different run number")
+            native_run = receipt["native_run"]["run_id"]
         native_run = acquire(github, native, revision, native_run, "native-distribution",
                              f"komodo-mcp-distribution-{revision}",
                              set(candidate_names(version, schema)) | {"distribution-manifest.json"})
-        oci_run = acquire(github, oci, revision, oci_run, "container-distribution",
-                          f"komodo-mcp-oci-{revision}", {"candidate.oci.tar", "oci-receipt.json"})
+        if not main:
+            oci_run = acquire(github, oci, revision, oci_run, "container-distribution",
+                              f"komodo-mcp-oci-{revision}", oci_files)
         targets = LINUX_TARGETS if schema == 2 else TARGETS
         manifest = load_manifest(native, revision=revision, version=version, targets=targets,
                                  run_id=native_run["run_id"], run_attempt=native_run["run_attempt"])
-        receipt = registry.load_candidate(oci, revision=revision, version=version, distribution=manifest)
+        receipt = registry.load_candidate(oci, revision=revision, version=version, distribution=manifest, main=main)
         identity = {"native_run": native_run, "oci_run": oci_run, "distribution": manifest, "container": receipt}
         if schema == 2:
             identity["stable_evidence"] = {}
             for scope, record, run in (("native", manifest, native_run), ("oci", receipt, oci_run)):
                 directory = root / (scope + "-evidence")
                 names = stable_evidence.names(scope)
+                artifact_scope = "oci-main" if main and scope == "oci" else scope
                 action = acquire(github, directory, revision, run["run_id"], stable_evidence.WORKFLOWS[scope],
-                                 f"komodo-mcp-evidence-{scope}-{revision}-{run['run_attempt']}", set(names))
+                                 f"komodo-mcp-evidence-{artifact_scope}-{revision}-{run['run_attempt']}", set(names))
                 source = stable_evidence.source_material(manifest) if scope == "oci" else None
                 stable_evidence.verify(scope, directory, version, revision, stable_evidence.subjects(scope, record),
                                        run=run, source=source)
@@ -178,7 +191,7 @@ class Packages:
                     path = directory / name
                     files.append({"name": name, "bytes": path.stat().st_size, "sha256": sha256(path)})
                 identity["stable_evidence"][scope] = {"run": action, "files": files}
-        cls.check_identity(identity, revision, version, rehearsal=rehearsal)
+        cls.check_identity(identity, revision, version, rehearsal=rehearsal, main=main)
         return cls(identity, registry, native, oci)
 
     @classmethod
@@ -194,8 +207,8 @@ class Packages:
         return cls(identity, registry)
 
     @staticmethod
-    def check_identity(identity, revision, version, *, rehearsal=False):
-        schema = 2 if rehearsal or stable_evidence.required(version) else 1
+    def check_identity(identity, revision, version, *, rehearsal=False, main=False):
+        schema = 2 if main or rehearsal or stable_evidence.required(version) else 1
         manifest, receipt = identity["distribution"], identity["container"]
         for document, run, workflow in [(manifest, identity["native_run"], "native-distribution"),
                                          (receipt, identity["oci_run"], "container-distribution")]:
@@ -221,9 +234,13 @@ class Packages:
                 require(entry["target"] in TARGETS and entry["name"] == stem(version, entry["target"]) + ".tar.gz"
                         and re.fullmatch("[a-f0-9]{64}", entry["executable_sha256"]),
                         "native target or tested executable digest missing from release evidence")
-        require(receipt["image"] == f"ghcr.io/{REPO}:v{version.replace('+', '_')}"
-                and matches_download_url(receipt["source_url"], source_url(version)),
-                "candidate image or public source URL conflicts with the release version")
+        if main:
+            registry = container_api()
+            registry.validate_receipt(receipt, revision=revision, version=version, main=True)
+        else:
+            require(receipt["image"] == f"ghcr.io/{REPO}:v{version.replace('+', '_')}"
+                    and matches_download_url(receipt["source_url"], source_url(version)),
+                    "candidate image or public source URL conflicts with the release version")
 
         if schema == 2:
             source = next(f for f in manifest["files"] if f["kind"] == "source")
