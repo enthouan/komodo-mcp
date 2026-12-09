@@ -1,4 +1,4 @@
-# Komodo MCP
+# ![Komodo MCP](https://komodo-mcp.com/komodo-mcp-wordmark.svg)
 
 Connect your MCP client to Komodo Core with a scoped service account. Local clients launch the image over Docker stdio. For a persistent endpoint, run the same image through Compose with authenticated Streamable HTTP. Both paths support Linux amd64 and arm64. [Get started](https://komodo-mcp.com/getting-started/)
 
