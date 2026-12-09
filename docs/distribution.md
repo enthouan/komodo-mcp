@@ -4,6 +4,19 @@ A v1 release has zero uploaded GitHub assets. GitHub provides `Source code (zip)
 
 For a new installation, follow the [Docker stdio and Compose guide](https://komodo-mcp.com/getting-started/).
 
+## Build from a main revision
+
+Get the full commit SHA from the image's `org.opencontainers.image.revision` label or its signed verification record. Download the source ZIP or tarball from that commit's GitHub tree. You can also fetch the exact commit with Git.
+
+```sh
+git init verified-source
+git -C verified-source fetch --depth 1 https://github.com/enthouan/komodo-mcp.git "$revision"
+git -C verified-source checkout --detach FETCH_HEAD
+test "$(git -C verified-source rev-parse HEAD)" = "$revision"
+```
+
+Use the Rust toolchain, build commands and fixture below from that source root. To regenerate the pinned inputs and notices from the checkout, run `python3 scripts/distribution_prepare.py source --revision "$revision" --output ../komodo-source-inputs`.
+
 ## Build from tagged source
 
 Download either automatic source archive from the release and extract it into an empty directory, or clone its exact tag. Install the Rust toolchain selected by `rust-toolchain.toml` and the native build tools for your host. From the source root, run:
@@ -89,5 +102,7 @@ The current **Native distribution** workflow produces a vendored source input an
 The amd64 and arm64 jobs each rebuild the same archive in a network namespace with only loopback available and an empty Cargo cache. They launch the resulting executable, read fixture inventory and check clean shutdown. The container build consumes both Linux executables from the verified same-commit workflow run.
 
 The Actions artifact `komodo-mcp-distribution-<full-commit>` includes the source archive and internal image inputs. Its manifest records the repository, commit, version, workflow run and attempt, filenames, sizes and hashes. The container receipt identifies that immutable input artifact and records the tested image digest and both platform results. Both workflows can produce pre-cut candidates at the previous Cargo version. Use the exact commit and run IDs for a handoff.
+
+Container distribution also builds a separate candidate on protected `main`. The index, platform labels and bundled `SOURCE.txt` identify the exact Git revision and its build instructions before the image is exercised and signed. The run publishes this candidate to Actions as `komodo-mcp-oci-main-<commit>-<attempt>`. The versioned candidate and its source tag links continue to supply the manual release publisher. [Main image promotion and verification](releases/dockerhub.md)
 
 For releases starting at v1.0.0, follow [Verify a stable release](stable-verification.md) to authenticate the image, its build-input inventories and the exact source revision. The publisher also checks both automatic GitHub downloads against that revision and requires zero uploaded assets.

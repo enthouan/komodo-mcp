@@ -6,7 +6,7 @@ import re
 import tempfile
 
 import container_registry as registry
-from container_release import INDEX, MANIFEST, describe, digest, index_children, public_ref
+from container_release import INDEX, MANIFEST, describe, digest, index_children, main_build, public_ref
 from distribution import VERSION, require, sha256, unique_object
 from dockerhub_registry import DESTINATION, MAX_MANIFEST, SOURCE, Reader
 import stable_evidence
@@ -115,7 +115,8 @@ def read_files(reader, index_digest, index_size, directory, expected_manifest=No
     return describe(raw)
 
 
-def verify_files(reader, version, revision, index_digest, platforms, source_sha256, directory, *, identity=None):
+def verify_files(reader, version, revision, index_digest, platforms, source_sha256, directory, *,
+                 identity=None, oci_run=None):
     require(VERSION.fullmatch(version) and re.fullmatch("[0-9a-f]{40}", revision)
             and (source_sha256 is None or re.fullmatch("[0-9a-f]{64}", source_sha256)),
             "invalid release version, revision or source hash")
@@ -131,11 +132,12 @@ def verify_files(reader, version, revision, index_digest, platforms, source_sha2
     container = {"index_digest": index_digest, "platforms": {
         p: {"manifest_digest": d} for p, d in platforms.items()}}
     oci = stable_evidence.verify("oci", directory, version, revision, stable_evidence.subjects("oci", container),
-                                 run=runs["oci"], source=source)
+                                 run=runs["oci"] or oci_run, source=source)
     return {"manifest_digest": manifest_digest, "native": native, "oci": oci}
 
 
-def verify_mirror(reader, version, revision, index_digest, platforms, source_sha256=None, *, directory=None):
+def verify_mirror(reader, version, revision, index_digest, platforms, source_sha256=None, *,
+                  directory=None, oci_run=None):
     """Authenticate both workflows and the source material connecting them using public registry evidence."""
     if directory is not None:
         require(not directory.exists(), "choose a new evidence output directory")
@@ -143,10 +145,23 @@ def verify_mirror(reader, version, revision, index_digest, platforms, source_sha
     with tempfile.TemporaryDirectory(dir=directory.parent if directory is not None else None) as tmp:
         files = Path(tmp) / "evidence"
         files.mkdir()
-        result = verify_files(reader, version, revision, index_digest, platforms, source_sha256, files)
+        result = verify_files(reader, version, revision, index_digest, platforms, source_sha256, files, oci_run=oci_run)
         if directory is not None:
             files.rename(directory)
         return result
+
+
+def verify_main(reader, index_digest, source_sha256=None, *, directory=None, revision=None, version=None):
+    raw = reader.manifest(index_digest)
+    platforms = check_index(raw, index_digest)
+    build = main_build(json.loads(raw, object_pairs_hook=unique_object))
+    require((revision is None or build["revision"] == revision) and (version is None or build["version"] == version),
+            "published main source or runtime version differs")
+    for identifier in platforms.values():
+        require(describe(reader.manifest(identifier)) == identifier, "published main platform manifest differs")
+    proof = verify_mirror(reader, build["version"], build["revision"], index_digest, platforms, source_sha256,
+                          directory=directory, oci_run=build)
+    return {"build": build, "platforms": platforms, **proof}
 
 
 def verify_public(reader, identity):
@@ -166,15 +181,23 @@ def main():
     parser.add_argument("--version", required=True)
     parser.add_argument("--source", type=Path, help="also compare a local copy of the internal CI source bundle")
     parser.add_argument("--index-digest", required=True, help="The tested digest recorded for this release")
+    parser.add_argument("--main", action="store_true", help="verify the published main latest alias")
     parser.add_argument("--output", type=Path, help="Retain all four verified files in a new directory")
     args = parser.parse_args()
     reader = Reader(args.registry, {})
-    tag = public_ref(args.version).rsplit(":", 1)[1]
-    index = reader.manifest(tag if args.registry == SOURCE else tag[1:])
-    platforms = check_index(index, args.index_digest)
     source_digest = sha256(args.source) if args.source else None
-    print(json.dumps(verify_mirror(reader, args.version, args.revision, args.index_digest,
-                                   platforms, source_digest, directory=args.output), indent=2))
+    if args.main:
+        require(describe(reader.manifest("latest")) == args.index_digest, "latest differs from selected main digest")
+        proof = verify_main(reader, args.index_digest, source_digest, directory=args.output,
+                            revision=args.revision, version=args.version)
+        require(describe(reader.manifest("latest")) == args.index_digest, "published main latest changed during verification")
+    else:
+        tag = public_ref(args.version).rsplit(":", 1)[1]
+        index = reader.manifest(tag if args.registry == SOURCE else tag[1:])
+        platforms = check_index(index, args.index_digest)
+        proof = verify_mirror(reader, args.version, args.revision, args.index_digest, platforms, source_digest,
+                              directory=args.output)
+    print(json.dumps(proof, indent=2))
 
 
 if __name__ == "__main__":

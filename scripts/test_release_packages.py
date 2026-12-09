@@ -110,10 +110,12 @@ class PackageTests(unittest.TestCase):
         self.hub = Hub({n: files[n] for n in artifacts.asset_names(version)}, self.writes)
         self.registry = Mock()
         self.image = None
+        self.alias = None
         self.public = True
         self.source = f"komodo-mcp-v{version}-source.tar.gz"
         self.registry.read_published.side_effect = self.read_image
         self.registry.publish_candidate.side_effect = self.publish_image
+        self.registry.publish_exact_alias.side_effect = self.publish_alias
         ids = {"schema_version": schema, "repository": release.REPO, "revision": REVISION, "version": version,
                "run_id": 71, "run_attempt": 1}
         self.identity = {"distribution": {**ids, "files": list(files.values())},
@@ -153,11 +155,20 @@ class PackageTests(unittest.TestCase):
         self.evidence = None
         self.source_read = False
 
-    def read_image(self, *, receipt, anonymous=False):
+    def read_image(self, *, receipt, anonymous=False, reference=None):
         self.assertEqual(receipt, self.identity["container"])
         if anonymous and not self.public:
             raise release.CommandError("registry denied anonymous reads")
+        if reference is not None:
+            self.assertEqual(reference, self.spec["tag"][1:].replace("+", "_"))
+            return self.alias
         return self.image
+
+    def publish_alias(self, *, receipt, reference):
+        self.assertIsNotNone(self.image)
+        self.assertEqual(receipt, self.identity["container"])
+        self.writes.append(reference)
+        self.alias = self.image | {"image": f"ghcr.io/{release.REPO}:{reference}"}
 
     def publish_image(self, root, *, receipt):
         self.assertTrue(self.source_read)
@@ -422,10 +433,11 @@ class SourceImageTests(unittest.TestCase):
     def test_zero_uploads_deterministic_notes_and_verification_without_actions(self):
         f = self.fixture
         result = f.run_helper()
-        self.assertEqual(result["schema"], "komodo-release-publication/v5")
+        self.assertEqual(result["schema"], release.SOURCE_RECEIPT)
         self.assertEqual(result["assets"], {})
         self.assertEqual(set(result["source_archives"]), {"zipball", "tarball"})
-        self.assertEqual(f.writes, ["tag", "push", "draft", "publish", "image"])
+        self.assertEqual(f.writes, ["tag", "push", "draft", "publish", "image", "1.0.0"])
+        self.assertEqual(result["published_numeric_image"]["index_digest"], result["published_image"]["index_digest"])
         self.assertEqual(result["changelog_notes_sha256"], f.spec["notes_sha256"])
         body = f.hub.items[0]["body"]
         self.assertEqual(result["notes_sha256"], hashlib.sha256(body.encode()).hexdigest())
@@ -448,14 +460,82 @@ class SourceImageTests(unittest.TestCase):
         self.publish.assert_called_once()
         self.assertEqual(self.verify.call_count, 2)
 
-    def test_planned_mirror_survives_recovery_and_pending_status_is_conditional(self):
+    def test_legacy_mirror_receipt_keeps_its_original_notes(self):
         f = self.fixture
-        result = f.run_helper(dockerhub_mirror=True)
+        result = f.run_helper()
         self.assertEqual(result["dockerhub_status_at_publication"], "pending")
-        self.assertIn("[Installation guide](https://komodo-mcp.com/getting-started/) · "
-                      "[Docker Hub](https://hub.docker.com/r/enthouan/komodo-mcp)", f.hub.items[0]["body"])
-        self.assertIn("docker.io/enthouan/komodo-mcp:1.0.0", f.hub.items[0]["body"])
+        original = release.packaged_notes(f.spec, REVISION, result["published_image"]["index_digest"], dockerhub_mirror=True)
+        f.hub.items[0]["body"] = original["notes"]
+        result.update(schema=release.LEGACY_SOURCE_RECEIPT, notes_sha256=original["notes_sha256"])
+        del result["published_numeric_image"]
+        f.alias = None
         self.assertEqual(f.run_helper(False, result)["notes_sha256"], result["notes_sha256"])
+
+    def test_numeric_tag_conflict_stops_before_publication_and_missing_tag_can_recover(self):
+        f = self.fixture
+        read = f.registry.read_published.side_effect
+
+        def conflict(**kwargs):
+            if kwargs.get("reference"):
+                raise ValueError("GHCR tag conflict")
+            return read(**kwargs)
+
+        f.registry.read_published.side_effect = conflict
+        with self.assertRaisesRegex(ValueError, "GHCR tag conflict"):
+            f.run_helper()
+        self.assertEqual(f.writes, [])
+        f.registry.read_published.side_effect = read
+        f.registry.publish_exact_alias.side_effect = OSError("alias request failed")
+        with self.assertRaisesRegex(OSError, "alias request failed"):
+            f.run_helper()
+        primary = f.evidence
+        self.assertTrue(primary["published_image"] and primary["verified_at"])
+        self.assertNotIn("published_numeric_image", primary)
+        f.registry.publish_exact_alias.side_effect = f.publish_alias
+        f.packages = artifacts.Packages.from_receipt(primary["package_identity"], REVISION, "1.0.0")
+        f.packages.registry = f.registry
+        recovered = f.run_helper(previous=primary)
+        self.assertEqual(f.writes, ["tag", "push", "draft", "publish", "image", "1.0.0"])
+        f.run_helper(previous=recovered)
+        self.assertEqual(recovered["published_numeric_image"]["index_digest"], f.image["index_digest"])
+        self.assertEqual(f.writes.count("1.0.0"), 1)
+
+    def test_normal_publish_records_mirror_dispatch_after_primary_receipt(self):
+        f = self.fixture
+        original = f.run_helper()
+        git = Mock(wraps=f.git)
+        git.metadata = Mock(return_value=f.spec)
+        git.origin = Mock()
+        git.exact_checkout = Mock()
+        f.writes.clear()
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "receipt.json"
+            dispatch_path = path.with_suffix(".dockerhub.json")
+            release.write_json(path, original)
+
+            def queue(*args):
+                primary = json.loads(path.read_text())
+                self.assertEqual(primary["published_numeric_image"], f.alias)
+                self.assertEqual(primary["verified_provenance"], self.provenance)
+                self.assertIn("publish=true", args)
+                return "https://github.com/enthouan/komodo-mcp/actions/runs/123\n"
+
+            with patch.object(artifacts, "container_api", return_value=f.registry), \
+                    patch.object(artifacts.Packages, "download") as acquire, \
+                    patch.object(release, "Git", return_value=git), \
+                    patch.object(release, "GitHub", return_value=f.hub), \
+                    patch.object(release, "require_evidence"), \
+                    patch.object(f.hub, "main_checks", create=True, return_value=[]), \
+                    patch.object(f.hub, "call", create=True, side_effect=queue) as dispatch, patch("builtins.print"):
+                args = ["publish", "--version", "1.0.0", "--commit", REVISION,
+                        "--evidence", "validated.json", "--authorized", "--output", str(path)]
+                release.main(args)
+                release.main(args)
+                dispatch.assert_called_once()
+                acquire.assert_not_called()
+            self.assertEqual(json.loads(dispatch_path.read_text())["status"], "dispatched")
+            self.assertEqual(json.loads(path.read_text())["dockerhub_status_at_publication"], "pending")
+        self.assertEqual(f.writes, [])
 
     def test_missing_snapshot_blocks_image_and_resumes_with_original_identities(self):
         f = self.fixture
@@ -475,7 +555,7 @@ class SourceImageTests(unittest.TestCase):
         self.publish.side_effect = self.store
         resumed = f.run_helper(previous=f.evidence)
         self.assertEqual(resumed["assets"], public_source)
-        self.assertEqual(f.writes, writes)
+        self.assertEqual(f.writes, [*writes, "1.0.0"])
         f.run_helper(previous=resumed)
         self.assertEqual(self.publish.call_count, 2)
 

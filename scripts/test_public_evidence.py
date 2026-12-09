@@ -52,10 +52,21 @@ class PublicEvidenceTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.registry = Registry()
         self.revision, self.version = containers.REVISION, "1.0.0"
-        receipt, _ = containers.build_fixture(self.root, attached=True)
+        self.prepare()
+        for fn in ("read_manifest", "upload_blob", "put_manifest"):
+            self.enterContext(patch.object(public.registry, fn, getattr(self.registry, fn)))
+        self.enterContext(patch.object(public.registry, "access", return_value="fixture"))
+        self.enterContext(patch.object(stable_evidence.subprocess, "check_output", side_effect=self.verify_bundle))
+
+    def prepare(self, *, main=False, signed_oci_attempt=None):
+        with patch.object(containers, "VERSION", self.version):
+            receipt, _ = containers.build_fixture(self.root, attached=True, main=main)
         self.index = receipt["index_digest"]
         with tarfile.open(self.root / containers.oci.ARCHIVE) as tar:
             raw = tar.extractfile("blobs/sha256/" + self.index[7:]).read()
+            for child in json.loads(raw)["manifests"]:
+                identifier = child["digest"]
+                self.registry.manifests[identifier] = tar.extractfile("blobs/sha256/" + identifier[7:]).read()
         self.registry.manifests[self.index] = raw
         self.platforms = public.check_index(raw, self.index)
         receipt.update({"version": self.version, "index_size": len(raw)})
@@ -74,8 +85,9 @@ class PublicEvidenceTests(unittest.TestCase):
                    "components": components}
             self.paths[sbom] = self.root / sbom
             self.paths[sbom].write_text(json.dumps(bom))
+            attempt = signed_oci_attempt if scope == "oci" and signed_oci_attempt is not None else record["run_attempt"]
             statement = stable_evidence.statement(scope, self.version, self.revision,
-                digests | {sbom: stable_evidence.sha256(self.paths[sbom])}, record["run_id"], record["run_attempt"],
+                digests | {sbom: stable_evidence.sha256(self.paths[sbom])}, record["run_id"], attempt,
                 source=stable_evidence.source_material(source) if scope == "oci" else None)
             self.paths[bundle] = self.root / bundle
             self.paths[bundle].write_text(json.dumps(statement))
@@ -83,10 +95,6 @@ class PublicEvidenceTests(unittest.TestCase):
                      for n in (sbom, bundle)]
             self.identity["stable_evidence"][scope] = {"files": files}
         self.tag = public.location(self.index)
-        for fn in ("read_manifest", "upload_blob", "put_manifest"):
-            self.enterContext(patch.object(public.registry, fn, getattr(self.registry, fn)))
-        self.enterContext(patch.object(public.registry, "access", return_value="fixture"))
-        self.enterContext(patch.object(stable_evidence.subprocess, "check_output", side_effect=self.verify_bundle))
 
     @staticmethod
     def verify_bundle(cmd, timeout):
@@ -152,3 +160,23 @@ class PublicEvidenceTests(unittest.TestCase):
         self.registry.blobs[artifact["layers"][0]["digest"]] = b"changed"
         with self.assertRaisesRegex(DistributionError, "damaged evidence layer"):
             public.verify_public(self.registry, self.identity)
+
+    def test_main_verification_checks_platform_bytes_source_and_signed_attempt(self):
+        self.prepare(main=True)
+        evidence = public.publish(self.identity, self.paths)
+        result = public.verify_main(self.registry, self.index, self.source, revision=self.revision)
+        self.assertEqual(result["platforms"], self.platforms)
+        self.assertEqual(result["manifest_digest"], evidence)
+        with self.assertRaisesRegex(DistributionError, "main source or runtime version"):
+            public.verify_main(self.registry, self.index, self.source, revision="b" * 40)
+        with self.assertRaisesRegex(DistributionError, "signed subjects"):
+            public.verify_main(self.registry, self.index, "b" * 64)
+        platform = self.platforms["linux/arm64"]
+        with patch.dict(self.registry.manifests, {platform: b"changed"}):
+            with self.assertRaisesRegex(DistributionError, "platform manifest differs"):
+                public.verify_main(self.registry, self.index, self.source)
+        self.prepare(main=True, signed_oci_attempt=9)
+        del self.registry.manifests[self.tag]
+        public.publish(self.identity, self.paths)
+        with self.assertRaisesRegex(DistributionError, "another workflow run or attempt"):
+            public.verify_main(self.registry, self.index, self.source)

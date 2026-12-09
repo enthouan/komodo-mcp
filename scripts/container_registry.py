@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import tarfile
+import time
 from urllib import error, parse, request
 
 from container_release import (
@@ -102,28 +103,36 @@ def absent(body):
         return False
 
 
-def read_manifest(reference, auth, media, expected, *, allow_absent=False):
+def read_manifest_bytes(reference, auth, media, expected=None, *, allow_absent=False):
     status, headers, raw = exchange(
         "GET", BASE + "/manifests/" + reference, authorization=auth, headers={"Accept": media}
     )
     if allow_absent and status == 404 and absent(raw):
         return None
     check(status == 200, "GHCR manifest unavailable or visibility inconclusive")
+    observed = describe(raw)
     check(
-        describe(raw) == expected and headers.get("Docker-Content-Digest", expected) == expected,
+        (expected is None or observed == expected) and headers.get("Docker-Content-Digest", observed) == observed,
         "GHCR manifest conflicts with the release candidate",
     )
-    return json.loads(raw)
+    return raw
 
 
-def state(receipt, auth, *, allow_absent):
+def read_manifest(reference, auth, media, expected, *, allow_absent=False):
+    raw = read_manifest_bytes(reference, auth, media, expected, allow_absent=allow_absent)
+    return json.loads(raw) if raw is not None else None
+
+
+def state(receipt, auth, *, allow_absent, reference=None):
+    reference = reference or receipt["image"].rsplit(":", 1)[1]
     index = read_manifest(
-        receipt["image"].rsplit(":", 1)[1], auth, INDEX, receipt["index_digest"], allow_absent=allow_absent
+        reference, auth, INDEX, receipt["index_digest"], allow_absent=allow_absent
     )
     if index is None:
         return None
     verified_blobs = set()
-    platforms, attestations = index_children(index, require_attestations=not receipt["version"].startswith("0."))
+    platforms, attestations = index_children(index, require_attestations=receipt.get("schema_version") == 2
+                                             or not receipt["version"].startswith("0."))
     for platform, desc in platforms.items():
         check(desc["digest"] == receipt["platforms"][platform]["manifest_digest"], "GHCR platform manifest differs")
     configs = {d["digest"]: receipt["platforms"][p]["config_digest"] for p, d in platforms.items()}
@@ -159,8 +168,11 @@ def state(receipt, auth, *, allow_absent):
     return {key: receipt[key] for key in ("image", "index_digest", "platforms")}
 
 
-def remote_state(receipt, *, anonymous=False):
-    return state(receipt, access(anonymous=anonymous), allow_absent=not anonymous)
+def remote_state(receipt, *, anonymous=False, reference=None):
+    observed = state(receipt, access(anonymous=anonymous), allow_absent=not anonymous, reference=reference)
+    if observed is not None and reference is not None:
+        observed["image"] = receipt["image"].rsplit(":", 1)[0] + ("@" if digest(reference) else ":") + reference
+    return observed
 
 
 def upload_blob(auth, identifier, payload):
@@ -215,6 +227,35 @@ def put_manifest(reference, auth, media, raw):
     )
 
 
+def write_index_tag(tag, auth, raw, *, previous=None, sleep=time.sleep):
+    """Make one index tag write and confirm the exact bytes, including after a lost response."""
+    try:
+        put_manifest(tag, auth, INDEX, raw)
+    except (OSError, RuntimeError, ValueError):
+        pass
+    for attempt in range(4):
+        try:
+            observed = read_manifest_bytes(tag, auth, INDEX, allow_absent=True)
+        except (OSError, RuntimeError):
+            observed = None
+        if observed == raw:
+            return
+        check(observed is None or describe(observed) == previous, f"conflicting GHCR tag after write: {tag}")
+        if attempt < 3:
+            sleep(attempt + 1)
+    raise RuntimeError(f"GHCR tag write to {tag} was not confirmed")
+
+
+def publish_exact_alias(receipt, tag):
+    """Attach an immutable version tag to the already published index without rebuilding."""
+    if remote_state(receipt, reference=tag) is not None:
+        return
+    auth = access(write=True)
+    raw = read_manifest_bytes(receipt["index_digest"], auth, INDEX, receipt["index_digest"])
+    if state(receipt, auth, allow_absent=True, reference=tag) is None:
+        write_index_tag(tag, auth, raw)
+
+
 def stage(candidate, receipt, auth):
     """Stage blobs and platform manifests exclusively by digest. Return the verified raw index."""
     with tarfile.open(candidate, "r:") as archive:
@@ -227,7 +268,8 @@ def stage(candidate, receipt, auth):
 
         raw_index = blob(receipt["index_digest"], LIMIT)
         uploaded = set()
-        platforms, attestations = index_children(json.loads(raw_index), require_attestations=not receipt["version"].startswith("0."))
+        platforms, attestations = index_children(json.loads(raw_index), require_attestations=receipt.get("schema_version") == 2
+                                                 or not receipt["version"].startswith("0."))
         for platform, desc in platforms.items():
             check(desc["digest"] == receipt["platforms"][platform]["manifest_digest"], "candidate platform changed before staging")
         for desc in [*platforms.values(), *attestations.values()]:

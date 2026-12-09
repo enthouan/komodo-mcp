@@ -4,12 +4,15 @@ inputs:
   scope:
     description: Distribution name
     required: true
+  artifact_suffix:
+    description: Suffix for a second candidate in the same signing scope
+    default: ''
 runs:
   using: composite
   steps:
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
       with:
-        name: evidence-input-${{ inputs.scope }}-${{ github.sha }}-${{ github.run_attempt }}
+        name: evidence-input-${{ inputs.scope }}${{ inputs.artifact_suffix }}-${{ github.sha }}-${{ github.run_attempt }}
         path: ${{ runner.temp }}/evidence
     - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       with:
@@ -28,7 +31,7 @@ runs:
           --source-digest "$GITHUB_SHA" --signer-digest "$GITHUB_SHA" --deny-self-hosted-runners
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
-        name: komodo-mcp-evidence-${{ inputs.scope }}-${{ github.sha }}-${{ github.run_attempt }}
+        name: komodo-mcp-evidence-${{ inputs.scope }}${{ inputs.artifact_suffix }}-${{ github.sha }}-${{ github.run_attempt }}
         path: |
           ${{ runner.temp }}/evidence/*.sbom.cdx.json
           ${{ runner.temp }}/evidence/*.provenance.sigstore.json

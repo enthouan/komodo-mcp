@@ -65,8 +65,7 @@ class Reader:
                     if failure.code == 404 and failure.geturl() == url:
                         body = json.loads(failure.read(8192)).get("errors", [])
                         codes = {entry.get("code") for entry in body}
-                        hub_tag = self.image == DESTINATION and kind == "manifests" and not digest(reference)
-                        if codes == {"NAME_UNKNOWN"} and hub_tag:
+                        if codes == {"NAME_UNKNOWN"} and self.image == DESTINATION and kind == "manifests":
                             # A public, provisioned Hub repo can lack its Distribution namespace until the first push.
                             repository_public()
                             raise Missing(f"{self.image} has no published tags") from None
@@ -119,7 +118,7 @@ def tag_digest(reader, tag):
         return None
 
 
-def graph(reader, identifier, version, revision, *, evidence_digest=None):
+def graph(reader, identifier, version, revision, *, evidence_digest=None, main=False):
     """Verify the index, its descriptor closure and the attached OCI referrers, including their blobs."""
     roots = reader.manifest(identifier)
     check(describe(roots) == identifier, "index digest mismatch")
@@ -137,7 +136,7 @@ def graph(reader, identifier, version, revision, *, evidence_digest=None):
     by_digest = {value: key for key, value in platforms.items()}
 
     def config_check(key, raw):
-        verify_config(json.loads(raw), version, revision, by_digest[key])
+        verify_config(json.loads(raw), version, revision, by_digest[key], main=main)
 
     closure = manifest_closure(reader, roots, identifier, configs=by_digest, check_config=config_check,
                                separate_evidence=evidence_digest)

@@ -19,6 +19,12 @@ from distribution import source_url
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "enthouan/komodo-mcp"
 IMAGE = "ghcr.io/" + REPOSITORY
+MAIN_IMAGE = IMAGE + ":latest"
+RUN_ANNOTATIONS = {field: "io.github.actions.run." + field.removeprefix("run_")
+                   for field in ("run_number", "run_id", "run_attempt")}
+VERSION_LABEL = "org.opencontainers.image.version"
+REVISION_LABEL = "org.opencontainers.image.revision"
+DESCRIPTION = "org.opencontainers.image.description"
 INDEX = "application/vnd.oci.image.index.v1+json"
 MANIFEST = "application/vnd.oci.image.manifest.v1+json"
 CONFIG = "application/vnd.oci.image.config.v1+json"
@@ -69,10 +75,32 @@ def public_ref(version):
     return IMAGE + ":" + tag
 
 
-def listing(version):
+def selected_source(version, revision=None):
+    return source_url(version) if revision is None else f"https://github.com/{REPOSITORY}/tree/{revision}"
+
+
+def listing(version, revision=None):
+    if revision is not None:
+        return f"GPL-3.0-or-later. See the [source and build guide]({selected_source(version, revision)}/docs/distribution.md#build-from-a-main-revision)."
     if not version.startswith("0."):
         return f"GPL-3.0-or-later. See the [tagged source and build guide]({source_url(version)}/docs/distribution.md)."
     return f"GPL-3.0-or-later. License and third-party notices accompany the [Corresponding Source]({source_url(version)})."
+
+
+def main_annotations(record):
+    return {VERSION_LABEL: record["version"], REVISION_LABEL: record["revision"],
+            **{name: str(record[key]) for key, name in RUN_ANNOTATIONS.items()}}
+
+
+def main_build(index):
+    labels = index.get("annotations", {})
+    version, revision = labels.get(VERSION_LABEL, ""), labels.get(REVISION_LABEL, "")
+    public_ref(version)
+    check(re.fullmatch("[0-9a-f]{40}", revision) and labels.get(DESCRIPTION) == listing(version, revision),
+          "main index lacks its exact source revision and build guide")
+    numbers = {key: labels.get(name, "") for key, name in RUN_ANNOTATIONS.items()}
+    check(all(re.fullmatch("[1-9][0-9]{0,19}", n) for n in numbers.values()), "main index lacks its Actions run identity")
+    return {"version": version, "revision": revision, **{key: int(n) for key, n in numbers.items()}}
 
 
 def validate_runtime(receipt):
@@ -93,7 +121,7 @@ def validate_runtime(receipt):
               f"invalid runtime observation types for {platform}")
 
 
-def validate_receipt(receipt, *, revision, version, allow_pending=False):
+def validate_receipt(receipt, *, revision, version, allow_pending=False, main=False):
     source_layout = isinstance(receipt, dict) and receipt.get("schema_version") == 2
     check(
         isinstance(receipt, dict)
@@ -111,13 +139,14 @@ def validate_receipt(receipt, *, revision, version, allow_pending=False):
             "archive",
             "index_digest",
             "platforms",
-        } | ({"runtime", "source_sha256", "index_size"} if source_layout else set()),
+        } | ({"runtime", "source_sha256", "index_size"} if source_layout else set())
+        | ({"run_number"} if main else set()),
         "invalid OCI receipt fields",
     )
     check(
         type(receipt["schema_version"]) is int
         and receipt["schema_version"] in (1, 2)
-        and (source_layout or version.startswith("0."))
+        and (source_layout or (not main and version.startswith("0.")))
         and receipt["repository"] == REPOSITORY,
         "unexpected OCI receipt schema or repository",
     )
@@ -128,11 +157,13 @@ def validate_receipt(receipt, *, revision, version, allow_pending=False):
         "OCI receipt source identity differs",
     )
     check(
-        receipt["image"] == public_ref(version) and receipt["source_url"] == source_url(version),
+        receipt["image"] == (MAIN_IMAGE if main else public_ref(version))
+        and receipt["source_url"] == selected_source(version, revision if main else None),
         "OCI destination differs",
     )
     check(
-        all(type(receipt[k]) is int and receipt[k] > 0 for k in ("run_id", "run_attempt")),
+        all(type(receipt[k]) is int and receipt[k] > 0 for k in ("run_id", "run_attempt"))
+        and (not main or type(receipt["run_number"]) is int and receipt["run_number"] > 0),
         "invalid Actions identity",
     )
     native = receipt["native_run"]
@@ -254,10 +285,10 @@ def check_attestation_manifest(manifest, platform):
           "attached BuildKit artifact must use the OCI empty JSON config")
 
 
-def verify_config(config, version, revision, platform, *, source_layout=False):
+def verify_config(config, version, revision, platform, *, source_layout=False, main=False):
     expected = {
-        "org.opencontainers.image.version": version,
-        "org.opencontainers.image.revision": revision,
+        VERSION_LABEL: version,
+        REVISION_LABEL: revision,
         "org.opencontainers.image.licenses": "GPL-3.0-or-later",
         "org.opencontainers.image.source": f"https://github.com/{REPOSITORY}",
     }
@@ -268,24 +299,28 @@ def verify_config(config, version, revision, platform, *, source_layout=False):
         and c["User"] == "65532:65532",
         "wrong container architecture, entrypoint or runtime user",
     )
-    check(
-        all(c.get("Labels", {}).get(k) == v for k, v in expected.items())
-        and source_url(version) in c["Labels"].get("org.opencontainers.image.description", ""),
-        "OCI labels do not identify matching source",
-    )
+    labels = c.get("Labels", {})
+    description = labels.get(DESCRIPTION, "")
+    source = selected_source(version, revision if main else None)
+    check(all(labels.get(k) == v for k, v in expected.items()) and source in description,
+          "OCI labels do not identify matching source")
+    if main:
+        check(description == "Self-hosted Komodo MCP. Corresponding source: " + source,
+              "main OCI config must identify its exact source revision")
     env = c.get("Env", [])
     check(
         "SSL_CERT_FILE=" + CA in env and all(x.startswith(("PATH=", "SSL_CERT_FILE=")) for x in env),
         "unexpected baked-in environment or CA location",
     )
     # OCI config readers may omit Docker's healthcheck extension. Compose carries the same exec-form check.
-    if source_layout or not version.startswith("0."):
+    if source_layout or main or not version.startswith("0."):
         check("Healthcheck" not in c, "the HTTP healthcheck belongs in Compose only")
     elif "Healthcheck" in c:
         check(c["Healthcheck"].get("Test") == ["CMD", EXE, "--healthcheck"], "unexpected image healthcheck")
 
 
-def inspect_archive(path, *, version, revision, expected_files=None, expected_legal=None, source_layout=False):
+def inspect_archive(path, *, version, revision, expected_files=None, expected_legal=None, source_layout=False,
+                    main_record=None):
     """Return the verified image descriptor chain and hashes of the installed native bytes."""
     with tarfile.open(path, "r:") as archive:
         entries = tar_members(archive)
@@ -313,11 +348,14 @@ def inspect_archive(path, *, version, revision, expected_files=None, expected_le
         )
         named = root["manifests"][0]
         index = json.loads(blob(named, INDEX, 2**20))
-        check(
-            source_url(version)
-            in index.get("annotations", {}).get("org.opencontainers.image.description", ""),
-            "OCI index lacks matching source URL",
-        )
+        main = main_record is not None
+        source = selected_source(version, revision if main else None)
+        if main:
+            observed = main_build(index)
+            check(all(main_record[key] == value for key, value in observed.items()),
+                  "main OCI index belongs to another revision or run")
+        else:
+            check(source in index.get("annotations", {}).get(DESCRIPTION, ""), "OCI index lacks matching source URL")
         outputs = {}
         platforms, attestations = index_children(index, require_attestations=source_layout or not version.startswith("0."))
         for platform in platforms.values():
@@ -340,7 +378,7 @@ def inspect_archive(path, *, version, revision, expected_files=None, expected_le
                 "invalid image manifest",
             )
             config = json.loads(blob(manifest["config"], CONFIG, 2**20))
-            verify_config(config, version, revision, platform, source_layout=source_layout)
+            verify_config(config, version, revision, platform, source_layout=source_layout, main=main)
             diff_ids = []
             files = {}
             for layer in manifest["layers"]:
@@ -373,9 +411,9 @@ def inspect_archive(path, *, version, revision, expected_files=None, expected_le
                                 "image executable is not the expected Linux ELF",
                             )
                         if dest == DOCS + "/SOURCE.txt":
-                            check(
-                                source_url(version) in value.decode(), "missing source access instructions"
-                            )
+                            instructions = value.decode()
+                            check(source in instructions and (not main or instructions == source_instructions(version, revision)),
+                                  "missing source access instructions")
                         files[dest] = hashlib.sha256(value).hexdigest()
             required = {
                 EXE,
@@ -424,9 +462,9 @@ def distribution_files(distribution, revision, version):
     return natives
 
 
-def load_candidate(root, *, revision, version, distribution):
+def load_candidate(root, *, revision, version, distribution, main=False):
     root = Path(root)
-    receipt = validate_receipt(json.loads((root / RECEIPT).read_text()), revision=revision, version=version)
+    receipt = validate_receipt(json.loads((root / RECEIPT).read_text()), revision=revision, version=version, main=main)
     check(
         all(receipt["native_run"][k] == distribution[k] for k in ("run_id", "run_attempt")),
         "candidate uses a different Native distribution run",
@@ -444,7 +482,7 @@ def load_candidate(root, *, revision, version, distribution):
     source_layout = receipt["schema_version"] == 2
     check(distribution.get("schema_version", 1) == receipt["schema_version"], "source and OCI schemas differ")
     index, platforms = inspect_archive(archive, version=version, revision=revision, expected_legal=legal,
-                                       source_layout=source_layout)
+                                       source_layout=source_layout, main_record=receipt if main else None)
     if source_layout:
         sources = [f["sha256"] for f in distribution["files"] if f["kind"] == "source"]
         check(sources == [receipt["source_sha256"]] and index["size"] == receipt["index_size"],
@@ -462,7 +500,17 @@ def load_candidate(root, *, revision, version, distribution):
     return receipt
 
 
-def build_context(context, directory, distribution):
+def source_instructions(version, revision=None):
+    source = selected_source(version, revision)
+    access = f"Matching source\n{source}\n"
+    if revision is not None:
+        access += f"Build instructions and pinned inputs\n{source}/docs/distribution.md#build-from-a-main-revision\n"
+    elif not version.startswith("0."):
+        access += f"Build instructions and pinned inputs\n{source}/docs/distribution.md\n"
+    return access
+
+
+def build_context(context, directory, distribution, *, main=False):
     version = distribution["version"]
     natives = distribution_files(distribution, distribution["revision"], version)
     (source,) = (f for f in distribution["files"] if f["kind"] == "source")
@@ -500,10 +548,7 @@ def build_context(context, directory, distribution):
             )
         for name in ("LICENSE", "NOTICE"):
             (docs / "ca" / name).write_bytes(ca[name])
-        access = f"Matching source\n{source_url(version)}\n"
-        if not version.startswith("0."):
-            access += f"Build instructions and pinned inputs\n{source_url(version)}/docs/distribution.md\n"
-        (docs / "SOURCE.txt").write_text(access)
+        (docs / "SOURCE.txt").write_text(source_instructions(version, distribution["revision"] if main else None))
         expected[platform] = {
             DOCS + "/" + p.relative_to(docs).as_posix(): sha_file(p) for p in docs.rglob("*") if p.is_file()
         }
@@ -534,9 +579,16 @@ def assemble(args):
     )
     output = args.output_dir.resolve()
     archive = output / ARCHIVE
+    main = args.main_run_number is not None
+    source_revision = revision if main else None
+    build = {"version": version, "revision": revision, "run_id": args.run_id, "run_attempt": args.run_attempt}
+    annotations = {DESCRIPTION: listing(version, source_revision)}
+    if main:
+        build["run_number"] = args.main_run_number
+        annotations.update(main_annotations(build))
     with tempfile.TemporaryDirectory() as tmp:
         context = Path(tmp)
-        expected = build_context(context, args.distribution_dir, source)
+        expected = build_context(context, args.distribution_dir, source, main=main)
         ref = "komodo-mcp-candidate:git-" + revision
         subprocess.run(
             [
@@ -551,9 +603,8 @@ def assemble(args):
                 "--build-arg",
                 "REVISION=" + revision,
                 "--build-arg",
-                "SOURCE_URL=" + source_url(version),
-                "--annotation",
-                "index:org.opencontainers.image.description=" + listing(version),
+                "SOURCE_URL=" + selected_source(version, source_revision),
+                *[arg for name, value in annotations.items() for arg in ("--annotation", f"index:{name}={value}")],
                 "--output",
                 f"type=oci,oci-artifact=true,name={ref},dest={archive}",
                 str(context),
@@ -561,33 +612,39 @@ def assemble(args):
             check=True,
             timeout=600,
         )
-    index, platforms = inspect_archive(archive, version=version, revision=revision, expected_files=expected, source_layout=True)
+    index, platforms = inspect_archive(archive, version=version, revision=revision, expected_files=expected,
+                                       source_layout=True, main_record=build if main else None)
     receipt = {
         "schema_version": 2,
         "runtime": {},
         "source_sha256": next(f["sha256"] for f in source["files"] if f["kind"] == "source"),
         "index_size": index["size"],
         "repository": REPOSITORY,
-        "revision": revision,
-        "version": version,
-        "run_id": args.run_id,
-        "run_attempt": args.run_attempt,
+        **build,
         "native_run": native_run,
-        "image": public_ref(version),
-        "source_url": source_url(version),
+        "image": MAIN_IMAGE if main else public_ref(version),
+        "source_url": selected_source(version, source_revision),
         "archive": {"name": ARCHIVE, "bytes": archive.stat().st_size, "sha256": sha_file(archive)},
         "index_digest": index["digest"],
         "platforms": platforms,
     }
-    validate_receipt(receipt, revision=revision, version=version, allow_pending=True)
+    validate_receipt(receipt, revision=revision, version=version, allow_pending=True, main=main)
     (output / RECEIPT).write_text(json.dumps(receipt, indent=2) + "\n")
 
 
-def read_published(*, receipt, anonymous=False):
+def read_published(*, receipt, anonymous=False, reference=None):
     from container_registry import remote_state
 
+    validate_receipt(receipt, revision=receipt["revision"], version=receipt["version"], main=receipt["image"] == MAIN_IMAGE)
+    return remote_state(receipt, anonymous=anonymous, reference=reference)
+
+
+def publish_exact_alias(*, receipt, reference):
+    from container_registry import publish_exact_alias as promote_alias
+
     validate_receipt(receipt, revision=receipt["revision"], version=receipt["version"])
-    return remote_state(receipt, anonymous=anonymous)
+    check(reference == public_ref(receipt["version"]).rsplit(":", 1)[1][1:], "expected the numeric version alias")
+    promote_alias(receipt, reference)
 
 
 def publish_candidate(root, *, receipt):
@@ -608,7 +665,8 @@ def publish_candidate(root, *, receipt):
 def record_runtime(candidate, results):
     path = candidate / RECEIPT
     receipt = json.loads(path.read_bytes())
-    validate_receipt(receipt, version=receipt["version"], revision=receipt["revision"], allow_pending=True)
+    validate_receipt(receipt, version=receipt["version"], revision=receipt["revision"], allow_pending=True,
+                     main=receipt["image"] == MAIN_IMAGE)
     check(receipt["schema_version"] == 2, "runtime evidence requires the source-image candidate")
     measured = {platform: json.loads((results / (platform.replace("/", "-") + ".json")).read_bytes())
                 for platform in TARGETS}
@@ -631,4 +689,5 @@ elif __name__ == "__main__":
     parser.add_argument("--native-identity", type=Path, required=True)
     parser.add_argument("--run-id", type=int, required=True)
     parser.add_argument("--run-attempt", type=int, required=True)
+    parser.add_argument("--main-run-number", type=int, help="build the commit-addressed main candidate")
     assemble(parser.parse_args())

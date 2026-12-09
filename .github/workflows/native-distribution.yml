@@ -145,7 +145,7 @@ jobs:
           retention-days: 30
 
   attest:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.repository == 'enthouan/komodo-mcp' && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name != 'pull_request'
     needs: assemble
     runs-on: ubuntu-24.04
     timeout-minutes: 10

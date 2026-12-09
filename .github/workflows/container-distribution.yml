@@ -23,6 +23,10 @@ env:
 
 jobs:
   assemble:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: &variants "${{ fromJSON(github.repository == 'enthouan/komodo-mcp' && github.ref == 'refs/heads/main' && github.ref_protected && '[\"release\",\"main\"]' || '[\"release\"]') }}"
     runs-on: ubuntu-24.04
     # Reserve time to download the native bundle, build the OCI archive and upload it after the wait.
     timeout-minutes: 300
@@ -48,25 +52,31 @@ jobs:
             --identity "$RUNNER_TEMP/native-run.json" "${selection[@]}"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Validate native inputs and assemble the scratch OCI archive
+        env:
+          VARIANT: ${{ matrix.variant }}
         run: |
           python3 -m unittest discover -s scripts -p 'test_container*.py'
+          source_identity=()
+          if [[ "$VARIANT" == main ]]; then
+            source_identity+=(--main-run-number "$GITHUB_RUN_NUMBER")
+          fi
           python3 scripts/container_release.py \
             --distribution-dir "$RUNNER_TEMP/native" --output-dir "$RUNNER_TEMP/oci" \
             --native-identity "$RUNNER_TEMP/native-run.json" \
-            --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
+            --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" "${source_identity[@]}"
       - name: Generate the build inventory and provenance subjects
         run: |
           python3 scripts/stable_evidence.py prepare --scope oci --native "$RUNNER_TEMP/native" --container "$RUNNER_TEMP/oci" \
             --output "$RUNNER_TEMP/evidence"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: evidence-input-oci-${{ env.REVISION }}-${{ github.run_attempt }}
+          name: evidence-input-oci${{ matrix.variant == 'main' && '-main' || '' }}-${{ env.REVISION }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/evidence
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: container-runtime-input-${{ env.REVISION }}-${{ github.run_attempt }}
+          name: container-runtime-input-${{ matrix.variant }}-${{ env.REVISION }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/oci
           if-no-files-found: error
           retention-days: 3
@@ -77,10 +87,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { runner: ubuntu-24.04, arch: amd64 }
-          - { runner: ubuntu-24.04-arm, arch: arm64 }
-    runs-on: ${{ matrix.runner }}
+        variant: *variants
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -92,7 +101,7 @@ jobs:
           daemon-config: '{"features":{"containerd-snapshotter":true}}'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: container-runtime-input-${{ env.REVISION }}-${{ github.run_attempt }}
+          name: container-runtime-input-${{ matrix.variant }}-${{ env.REVISION }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/oci
       - name: Exercise the loaded image through Docker stdio and authenticated Compose HTTP
         env:
@@ -102,13 +111,17 @@ jobs:
             --output "$RUNNER_TEMP/linux-$ARCH.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: container-runtime-result-${{ matrix.arch }}-${{ env.REVISION }}-${{ github.run_attempt }}
+          name: container-runtime-result-${{ matrix.variant }}-${{ matrix.arch }}-${{ env.REVISION }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/linux-${{ matrix.arch }}.json
           if-no-files-found: error
           retention-days: 3
 
   candidate:
     needs: exercise
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: *variants
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -118,18 +131,18 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: container-runtime-input-${{ env.REVISION }}-${{ github.run_attempt }}
+          name: container-runtime-input-${{ matrix.variant }}-${{ env.REVISION }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/oci
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          pattern: container-runtime-result-*-${{ env.REVISION }}-${{ github.run_attempt }}
+          pattern: container-runtime-result-${{ matrix.variant }}-*-${{ env.REVISION }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/results
           merge-multiple: true
       - name: Bind all four runtime checks to the tested image
         run: python3 scripts/container_release.py record-runtime --candidate "$RUNNER_TEMP/oci" --results "$RUNNER_TEMP/results"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: komodo-mcp-oci-${{ env.REVISION }}
+          name: ${{ matrix.variant == 'main' && format('komodo-mcp-oci-main-{0}-{1}', env.REVISION, github.run_attempt) || format('komodo-mcp-oci-{0}', env.REVISION) }}
           path: ${{ runner.temp }}/oci
           if-no-files-found: error
           retention-days: 14
@@ -170,8 +183,12 @@ jobs:
             --version "$version" --revision "$REVISION" --platform "linux/$ARCH"
 
   attest:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.repository == 'enthouan/komodo-mcp' && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name != 'pull_request'
     needs: candidate
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: *variants
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -184,3 +201,4 @@ jobs:
       - uses: ./.github/actions/sign-distribution
         with:
           scope: oci
+          artifact_suffix: ${{ matrix.variant == 'main' && '-main' || '' }}

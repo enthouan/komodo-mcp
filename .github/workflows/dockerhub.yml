@@ -5,11 +5,12 @@ on:
     paths:
       - '.github/actions/setup-regctl/**'
       - '.github/workflows/dockerhub.yml'
+      - '.github/workflows/main-image.yml'
       - 'scripts/*dockerhub*.py'
   workflow_dispatch:
     inputs:
       tag:
-        description: Published release tag from the primary verification
+        description: Verified release tag or latest for the current published main digest
         type: string
         required: true
       revision:
@@ -31,9 +32,36 @@ on:
       tag_object:
         description: Original annotated release tag object from the primary verification
         type: string
-        required: true
+      legacy_receipt:
+        description: Use the original v5 release receipt contract
+        type: boolean
+        default: false
       publish:
         description: Request the protected writer after the read-only preview
+        type: boolean
+        default: false
+  workflow_call:
+    secrets:
+      DOCKERHUB_TOKEN:
+        description: Token supplied by the protected dockerhub environment
+        required: true
+    inputs:
+      tag:
+        type: string
+        required: true
+      revision:
+        type: string
+        required: true
+      digest:
+        type: string
+        required: true
+      source_sha256:
+        type: string
+        required: true
+      evidence_digest:
+        type: string
+        required: true
+      publish:
         type: boolean
         default: false
 
@@ -47,6 +75,7 @@ env:
   DOCKERHUB_DIGEST: ${{ inputs.digest }}
   SOURCE_SHA256: ${{ inputs.source_sha256 }}
   EVIDENCE_DIGEST: ${{ inputs.evidence_digest }}
+  LEGACY_RECEIPT: ${{ inputs.legacy_receipt }}
 
 jobs:
   fixtures:
@@ -60,11 +89,16 @@ jobs:
       - run: python3 -m unittest discover -s scripts -p 'test_dockerhub*.py' -v
 
   preview:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'enthouan/komodo-mcp' && github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'enthouan/komodo-mcp' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' && inputs.tag == 'latest' &&
+      github.workflow_ref == 'enthouan/komodo-mcp/.github/workflows/main-image.yml@refs/heads/main'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
       tag_object: ${{ steps.read.outputs.tag_object }}
+      eligible: ${{ steps.read.outputs.eligible }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,13 +110,18 @@ jobs:
           TAG_OBJECT: ${{ inputs.tag_object }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          contract=()
+          if [[ "$LEGACY_RECEIPT" == true ]]; then
+            contract+=(--legacy-receipt)
+          fi
           python3 scripts/dockerhub.py preview \
             --tag "$DOCKERHUB_TAG" --revision "$DOCKERHUB_REVISION" --digest "$DOCKERHUB_DIGEST" --tag-object "$TAG_OBJECT" \
-            --source-sha256 "$SOURCE_SHA256" --evidence-digest "$EVIDENCE_DIGEST"
+            --source-sha256 "$SOURCE_SHA256" --evidence-digest "$EVIDENCE_DIGEST" "${contract[@]}"
 
   publish:
     needs: preview
-    if: inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'enthouan/komodo-mcp'
+    if: inputs.publish && needs.preview.outputs.eligible == 'true'
+    name: dockerhub
     environment: dockerhub
     concurrency:
       group: dockerhub-komodo-mcp-writer
@@ -96,13 +135,17 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/setup-regctl
-      - name: Recheck release identity and reconcile Docker Hub
+      - name: Recheck the verified GHCR identity and reconcile Docker Hub
         env:
           GH_TOKEN: ${{ github.token }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           PREVIEW_TAG_OBJECT: ${{ needs.preview.outputs.tag_object }}
         run: |
+          contract=()
+          if [[ "$LEGACY_RECEIPT" == true ]]; then
+            contract+=(--legacy-receipt)
+          fi
           python3 scripts/dockerhub.py publish --tag "$DOCKERHUB_TAG" --revision "$DOCKERHUB_REVISION" \
             --digest "$DOCKERHUB_DIGEST" --tag-object "$PREVIEW_TAG_OBJECT" \
-            --source-sha256 "$SOURCE_SHA256" --evidence-digest "$EVIDENCE_DIGEST"
+            --source-sha256 "$SOURCE_SHA256" --evidence-digest "$EVIDENCE_DIGEST" "${contract[@]}"

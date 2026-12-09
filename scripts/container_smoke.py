@@ -19,7 +19,7 @@ import tomllib
 from candidate_clients import HttpMcp, StdioMcp
 from container_core import disposable_core
 from disposable_core_smoke import Failure, poll
-from container_release import ARCHIVE, CA, RECEIPT, ROOT, check, sha_file, validate_receipt
+from container_release import ARCHIVE, CA, MAIN_IMAGE, RECEIPT, ROOT, check, sha_file, validate_receipt
 
 TOOLS = {"list_stacks", "get_stack", "stack_diagnose"}
 
@@ -178,9 +178,8 @@ def run(candidate, expected_platform, runner_temp):
     )
     version = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
     revision = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
-    receipt = validate_receipt(
-        json.loads((candidate / RECEIPT).read_bytes()), revision=revision, version=version, allow_pending=True
-    )
+    receipt = json.loads((candidate / RECEIPT).read_bytes())
+    validate_receipt(receipt, revision=revision, version=version, allow_pending=True, main=receipt["image"] == MAIN_IMAGE)
     archive = candidate / ARCHIVE
     check(sha_file(archive) == receipt["archive"]["sha256"], "downloaded candidate archive differs")
     docker("image", "load", "--input", archive)
