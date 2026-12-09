@@ -599,6 +599,35 @@ class SourceImageTests(unittest.TestCase):
 
 
 class AcquisitionTests(unittest.TestCase):
+    def test_main_candidate_rejects_receipt_from_a_different_run_number(self):
+        version = "1.0.0"
+        fixture = PackageTests()
+        fixture.setup_release(version)
+        registry = artifacts.container_api()
+        receipt = fixture.identity["container"]
+        receipt.update(image=registry.MAIN_IMAGE, source_url=registry.selected_source(version, REVISION),
+                       run_number=31)
+        run_id, attempt = receipt["run_id"], receipt["run_attempt"]
+        repo = {"full_name": artifacts.REPO}
+        run = {"id": run_id, "run_attempt": attempt, "run_number": 32,
+               "path": ".github/workflows/container-distribution.yml",
+               "head_sha": REVISION, "head_branch": "main", "event": "push",
+               "repository": repo, "head_repository": repo, "status": "completed", "conclusion": "success",
+               "html_url": f"https://github.com/{artifacts.REPO}/actions/runs/{run_id}"}
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr(registry.RECEIPT, json.dumps(receipt))
+            archive.writestr(registry.ARCHIVE, b"fixture OCI archive")
+        contents = buffer.getvalue()
+        artifact = {"name": f"komodo-mcp-oci-main-{REVISION}-{attempt}", "id": 74, "expired": False,
+                    "digest": "sha256:" + hashlib.sha256(contents).hexdigest()}
+        github = Mock()
+        github.api.side_effect = [run, [artifact]]
+        with tempfile.TemporaryDirectory() as scratch, \
+                patch.object(artifacts, "api_file", side_effect=lambda _, path: path.write_bytes(contents)):
+            with self.assertRaisesRegex(artifacts.ReleaseError, "main index belongs to a different run number"):
+                artifacts.Packages.download(github, Path(scratch), REVISION, version, None, run_id, main_attempt=attempt)
+
     def test_authenticate_run_and_exact_immutable_zip_before_unpacking(self):
         api = Mock()
         run = {"id": 32, "path": ".github/workflows/native-distribution.yml",
