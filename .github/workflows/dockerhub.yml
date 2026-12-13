@@ -69,6 +69,11 @@ permissions:
   contents: read
   attestations: read
 
+# Recheck a queued retry only after the previous preview and review finish.
+concurrency:
+  group: ${{ inputs.tag == 'latest' && format('hub-main-{0}', inputs.digest) || format('hub-{0}', github.run_id) }}
+  queue: max
+
 env:
   DOCKERHUB_TAG: ${{ inputs.tag }}
   DOCKERHUB_REVISION: ${{ inputs.revision }}
@@ -91,8 +96,10 @@ jobs:
   preview:
     if: >-
       github.repository == 'enthouan/komodo-mcp' && github.ref == 'refs/heads/main' && github.ref_protected &&
-      (github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'workflow_run' && inputs.tag == 'latest' &&
+      ((github.event_name == 'workflow_dispatch' &&
+      github.workflow_ref == 'enthouan/komodo-mcp/.github/workflows/dockerhub.yml@refs/heads/main') ||
+      ((github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch') &&
+      inputs.tag == 'latest' && vars.PUBLISH_MAIN_IMAGES == 'true' &&
       github.workflow_ref == 'enthouan/komodo-mcp/.github/workflows/main-image.yml@refs/heads/main'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -120,22 +127,37 @@ jobs:
 
   publish:
     needs: preview
-    if: inputs.publish && needs.preview.outputs.eligible == 'true'
+    if: >-
+      inputs.publish && needs.preview.outputs.eligible == 'true' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.workflow_ref == 'enthouan/komodo-mcp/.github/workflows/dockerhub.yml@refs/heads/main'
     name: dockerhub
     environment: dockerhub
-    concurrency:
+    concurrency: &writer
       group: dockerhub-komodo-mcp-writer
       cancel-in-progress: false
       queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Environment variables are available here, after deployment protection.
+      - name: Require an authorized manual recovery window for every direct publication
+        env:
+          ALLOW_RECOVERY: ${{ vars.DOCKERHUB_ALLOW_MANUAL_RECOVERY }}
+        run: |
+          if [[ "$ALLOW_RECOVERY" != true ]]; then
+            echo "::error::Direct Docker Hub publication is disabled. See docs/releases/dockerhub.md."
+            exit 1
+          fi
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: ./.github/actions/setup-regctl
-      - name: Recheck the verified GHCR identity and reconcile Docker Hub
+      - &regctl
+        uses: ./.github/actions/setup-regctl
+      - &reconcile
+        name: Recheck the verified GHCR identity and reconcile Docker Hub
         env:
           GH_TOKEN: ${{ github.token }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -149,3 +171,34 @@ jobs:
           python3 scripts/dockerhub.py publish --tag "$DOCKERHUB_TAG" --revision "$DOCKERHUB_REVISION" \
             --digest "$DOCKERHUB_DIGEST" --tag-object "$PREVIEW_TAG_OBJECT" \
             --source-sha256 "$SOURCE_SHA256" --evidence-digest "$EVIDENCE_DIGEST" "${contract[@]}"
+
+  latest:
+    needs: preview
+    # A reusable workflow inherits the caller's event, including workflow_dispatch.
+    if: >-
+      inputs.publish && needs.preview.outputs.eligible == 'true' &&
+      github.workflow_ref == 'enthouan/komodo-mcp/.github/workflows/main-image.yml@refs/heads/main' &&
+      (github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch') &&
+      inputs.tag == 'latest' && vars.PUBLISH_MAIN_IMAGES == 'true'
+    environment: dockerhub
+    concurrency: *writer
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Bind the verified promotion to the original main event
+        env:
+          REQUESTED_SHA: ${{ github.event.inputs.revision }}
+          COMPLETED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_WORKFLOW_REF" == 'enthouan/komodo-mcp/.github/workflows/main-image.yml@refs/heads/main' ]] || exit 1
+          [[ "$GITHUB_REF_PROTECTED" == true && "$DOCKERHUB_TAG" == latest ]] || exit 1
+          [[ "$DOCKERHUB_REVISION" == "$GITHUB_SHA" && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch) [[ "$REQUESTED_SHA" == "$GITHUB_SHA" ]] || exit 1 ;;
+            workflow_run) [[ "$COMPLETED_SHA" == "$GITHUB_SHA" ]] || exit 1 ;;
+            *) exit 1 ;;
+          esac
+      - *checkout
+      - *regctl
+      - *reconcile

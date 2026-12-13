@@ -13,6 +13,7 @@ import time
 from container_release import INDEX, check, describe, digest, main_build, public_ref
 from dockerhub_registry import DESTINATION, SOURCE, Missing, Reader, evidence_graph, graph, repository_public, tag_digest
 import public_evidence
+from main_image import superseded
 from release_artifacts import verify_tag_sources
 from release import Git, GitHub, find_release, packaged_notes, version_info
 
@@ -118,6 +119,7 @@ class DockerHubPublisher:
             build = main_build(json.loads(raw))
             check(build["revision"] == self.revision, "GHCR main index has the wrong source revision")
             self.version = build["version"]
+            self.build = build | {"index_digest": self.identifier}
         else:
             check(tag_digest(self.source, "v" + self.hub_tag) == self.identifier,
                   "GHCR version differs from the verified release digest")
@@ -196,6 +198,11 @@ def reconcile(publisher, write):
     except Missing:
         copy = True
     advance = publisher.main and current != publisher.identifier
+    if advance and current:
+        # Authenticate the previous Hub digest against the primary's durable proof.
+        # A partial mirror may itself be missing the evidence tag.
+        check(not superseded(publisher.git, publisher.source, current, publisher.build),
+              "Docker Hub already serves a newer main build")
     plan = {"tag": "latest" if publisher.main else "v" + publisher.version, "version": publisher.version,
             "revision": publisher.revision, "tag_object": publisher.tag_object,
             "source": SOURCE, "verified_source": source, "destination": DESTINATION, "destination_tag": publisher.hub_tag,
@@ -204,6 +211,8 @@ def reconcile(publisher, write):
             "current_destination": current, "copy_or_repair_image": copy, "advance_latest": advance}
     print(json.dumps(plan, indent=2), flush=True)
     if not write:
+        if publisher.main and not publisher.main_is_current():
+            return {**plan, "dockerhub_status": "superseded"}
         return plan
     if copy or copy_proof or advance:
         publisher.login()
@@ -242,6 +251,13 @@ def reconcile(publisher, write):
     return {**plan, **verified}
 
 
+def eligible(plan):
+    if plan.get("dockerhub_status") == "superseded":
+        return False
+    return (plan["tag"] != "latest" or plan["copy_or_repair_image"]
+            or plan["copy_or_repair_evidence"] or plan["advance_latest"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["preview", "publish"])
@@ -265,7 +281,7 @@ def main():
         if args.mode == "preview" and os.environ.get("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                 print("tag_object=" + (publisher.tag_object or ""), file=out)
-                print("eligible=" + str(plan.get("dockerhub_status") != "superseded").lower(), file=out)
+                print("eligible=" + str(eligible(plan)).lower(), file=out)
 
 
 if __name__ == "__main__":

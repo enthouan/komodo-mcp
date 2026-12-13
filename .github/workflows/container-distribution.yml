@@ -1,4 +1,5 @@
 name: Container distribution
+run-name: ${{ inputs.recovery_revision && format('Recover main image {0}', github.sha) || '' }}
 
 on:
   pull_request:
@@ -6,6 +7,9 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      recovery_revision:
+        description: Expected protected main SHA for main-image recovery only
+        type: string
       native_run:
         description: Successful Native distribution run on this exact main revision
         type: string
@@ -14,6 +18,12 @@ on:
         description: Exact attempt of the selected Native distribution run
         type: string
         required: true
+      native_artifact:
+        description: Verified native artifact ID for main-image recovery only
+        type: string
+      native_digest:
+        description: Verified native archive digest for main-image recovery only
+        type: string
 
 permissions:
   contents: read
@@ -26,7 +36,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: &variants "${{ fromJSON(github.repository == 'enthouan/komodo-mcp' && github.ref == 'refs/heads/main' && github.ref_protected && '[\"release\",\"main\"]' || '[\"release\"]') }}"
+        # A recovery validates the exact protected revision before acquiring inputs.
+        # Only push and standalone main builds also produce a release candidate.
+        variant: &variants >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.recovery_revision != '' && '["main"]' ||
+          github.repository == 'enthouan/komodo-mcp' && github.ref == 'refs/heads/main' && github.ref_protected &&
+          '["release","main"]' || '["release"]') }}
     runs-on: ubuntu-24.04
     # Reserve time to download the native bundle, build the OCI archive and upload it after the wait.
     timeout-minutes: 300
@@ -38,6 +53,11 @@ jobs:
         with:
           ref: ${{ env.REVISION }}
           persist-credentials: false
+      - if: inputs.recovery_revision != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_MAIN_IMAGES: ${{ vars.PUBLISH_MAIN_IMAGES }}
+        run: python3 scripts/main_recovery.py container-distribution
       - name: Acquire the exact successful Native distribution
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,73 @@
+name: Dependabot Auto-Merge
+
+on:
+  workflow_run:
+    workflows: [Dependabot Policy, CI, Inventory benchmark, Website]
+    branches: ['dependabot/**']
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      github.repository == 'enthouan/komodo-mcp' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.workflow_ref == 'enthouan/komodo-mcp/.github/workflows/dependabot-auto-merge.yml@refs/heads/main' &&
+      vars.PUBLISH_MAIN_IMAGES == 'true' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success'
+    # Each completion checks the whole set, including the latest attempts.
+    concurrency:
+      group: dependabot-merge-${{ github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: read
+    outputs:
+      revision: ${{ steps.merge.outputs.revision }}
+    steps:
+      - name: Check out only the trusted coordinator
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Squash the tested head through branch protection
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_MAIN_IMAGES: ${{ vars.PUBLISH_MAIN_IMAGES }}
+        run: python3 scripts/dependabot_merge.py
+
+  dispatch:
+    needs: merge
+    if: needs.merge.outputs.revision != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Request the confirmed squash on protected main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ needs.merge.outputs.revision }}
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          echo "Squash $REVISION. If dispatch fails, check existing runs and follow docs/releases/dockerhub.md." >> "$GITHUB_STEP_SUMMARY"
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq 'select(.protected == true) | .commit.sha')
+          if [[ "$tip" != "$REVISION" ]]; then
+            echo "::error::Confirmed squash is no longer the protected tip. Check publication of the current main."
+            exit 1
+          fi
+          gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/main-image.yml/dispatches" \
+            -f ref=main -f "inputs[revision]=$REVISION" |
+            jq -esr 'first | .html_url // error("No publication run returned")' | tee -a "$GITHUB_STEP_SUMMARY"

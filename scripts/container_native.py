@@ -104,17 +104,16 @@ def acquire(args):
 
     github = GitHub()
     revision = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
-    expected = source(
-        os.environ["GITHUB_EVENT_NAME"],
-        json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes()),
-        revision,
-    )
+    payload = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+    expected = source(os.environ["GITHUB_EVENT_NAME"], payload, revision)
     version = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
+    inputs = payload.get("inputs", {})
     deadline = time.monotonic() + NATIVE_WAIT_MINUTES * 60
     while time.monotonic() < deadline:
         run = select(github, expected, run_id=args.native_run, attempt=args.native_attempt)
         if run is not None:
             break
+        check(not inputs.get("recovery_revision"), "selected native attempt is no longer complete")
         time.sleep(30)
     else:
         raise TimeoutError(
@@ -127,6 +126,10 @@ def acquire(args):
         "komodo-mcp-distribution-" + revision,
         set(candidate_names(version, 2)) | {"distribution-manifest.json"},
     )
+    if inputs.get("recovery_revision"):
+        check(inputs["recovery_revision"] == revision and inputs.get("native_artifact") == str(identity["artifact_id"])
+              and inputs.get("native_digest") == identity["artifact_digest"],
+              "native artifact differs from the verified recovery selection")
     args.identity.write_text(json.dumps({key: identity[key] for key in FIELDS}, indent=2) + "\n")
     print(
         f"Verified native workflow run {identity['run_id']}, attempt {identity['run_attempt']}, "
