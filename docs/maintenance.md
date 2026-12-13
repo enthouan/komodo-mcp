@@ -12,7 +12,18 @@ the Rust executable never depends on Node.
 
 Minor and patch updates are grouped by ecosystem. Major updates remain separate.
 Cargo allows five open version-update PRs; Actions and npm allow three each. Security
-updates use GitHub's separate limits. No dependency PR is automatically merged.
+updates use GitHub's separate limits.
+
+With `PUBLISH_MAIN_IMAGES=true`, the upstream repository can squash compatible
+Dependabot updates automatically. A single update or every member of a group
+must be a verified patch or minor in one ecosystem. The read-only
+[Dependabot Policy](../.github/workflows/dependabot-policy.yml) runs on
+`pull_request` using the base checkout and pinned metadata action. It compares
+each name and version pair with the signed commit, including direct changes in
+the Cargo lockfile and pnpm importers. A group name grants no eligibility.
+Major, prerelease, unclassified, mixed or incomplete updates, changes to the
+policy or coordinator, and changes outside the dependency files need manual
+review. The exceptions below apply even inside an otherwise compatible group.
 
 The exact `komodo_client` and `rmcp` pins in `Cargo.toml` are excluded from the
 compatible-update group so proposed SDK changes receive their own review.
@@ -46,6 +57,39 @@ and synthetic Core credentials. There is no actor filter or privileged
 private registry credentials. Dependabot PRs therefore use the same jobs with
 their restricted token. Record actual ordinary and dependency-PR run URLs in
 the maintenance issue; a workflow run alone does not prove branch enforcement.
+
+### Automatic squash and publication
+
+[Dependabot Auto-Merge](../.github/workflows/dependabot-auto-merge.yml) runs
+from protected `main` on successful completions for `dependabot/**` branches.
+It reads Git objects and Actions results without checking out PR code or
+downloading PR artifacts. A single open, ready upstream PR must have a
+Dependabot author and one verified Dependabot commit directly on the current
+protected tip. The policy workflow must match the trusted base.
+
+Completions can arrive in any order. Each coordinator checks the latest
+`pull_request` attempt for the exact branch and head in all four workflows.
+It requires the PR-specific policy job and its **Eligible for automatic merge**
+step, `CI / check`, `Inventory benchmark / benchmark-smoke` and
+`Website / website`. A skipped job, an outstanding review request, requested
+changes, unresolved conversations or uncertain mergeability stops automation.
+If a review finishes later, re-run a check on that same current head to trigger
+reevaluation, or review and merge manually. A stale head needs a fresh
+Dependabot update and new checks.
+
+Coordinators serialize per head. The final PR and protected-tip checks precede
+GitHub's [squash merge with an expected head SHA](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request).
+The strict branch rules below remain essential. The API guards the head and
+enforces hosted rules at merge time. Additional checks such as Website and
+pending review requests are snapshots taken by the coordinator.
+
+An ordinary merge keeps the automatic push build. After an automated squash,
+a separate job uses the built-in token to request
+[main image publication](releases/dockerhub.md#recover-a-missing-main-image).
+If the merge response is uncertain, inspect the PR's merged state and exact
+squash SHA before attempting recovery. The existing Docker Hub reviewer stays
+until [safe cutover](releases/dockerhub.md#cutover). Direct writes always need
+an authorized [manual publication window](releases/dockerhub.md#manual-publication-window).
 
 ## Protecting main
 

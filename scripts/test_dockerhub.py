@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import textwrap
 import unittest
 from urllib.error import HTTPError
 from unittest.mock import Mock, patch
@@ -161,6 +162,9 @@ class DockerHubPolicy(unittest.TestCase):
 
     def main_publication(self):
         self.m.main = True
+        self.m.build = {"revision": REVISION, "index_digest": DIGEST, "run_number": 8, "run_attempt": 2}
+        self.previous = self.enterContext(patch.object(dockerhub.public_evidence, "verify_main", return_value={
+            "build": self.m.build | {"run_attempt": 1}}))
         self.m.hub_tag = "latest"
         self.m.source.tags["latest"] = RAW
         self.m.copy.side_effect = lambda: self.m.hub.tags.update({DIGEST: RAW})
@@ -203,6 +207,54 @@ class DockerHubPolicy(unittest.TestCase):
         self.m.login.assert_not_called()
         self.m.put_latest.assert_not_called()
         self.m.copy.assert_not_called()
+
+    def test_matching_main_requires_no_review_but_a_missing_evidence_tag_does(self):
+        self.main_publication()
+        self.m.hub.tags = {"latest": RAW, DIGEST: RAW, PROOF: b"signed evidence"}
+        plan = self.run_publication(False)
+        self.assertTrue(dockerhub.eligible(plan))
+        self.assertTrue(plan["copy_or_repair_evidence"])
+        self.assertFalse(plan["copy_or_repair_image"] or plan["advance_latest"])
+        self.run_publication(True)
+        self.assertFalse(dockerhub.eligible(self.run_publication(False)))
+        self.m.copy.assert_not_called()
+        self.m.put_latest.assert_not_called()
+        self.m.copy_evidence.assert_called_once_with(PROOF)
+        self.m.login.assert_called_once()
+        self.m.source.tags["latest"] = b"superseded"
+        self.assertFalse(dockerhub.eligible(self.run_publication(False)))
+
+    def test_failed_main_copy_retries_only_missing_work_under_review(self):
+        self.main_publication()
+        self.m.copy_evidence.side_effect = RuntimeError("Hub copy failed")
+        with self.assertRaisesRegex(RuntimeError, "Hub copy failed"):
+            self.run_publication(True)
+        self.m.put_latest.assert_not_called()
+        self.m.copy_evidence.side_effect = lambda _: self.m.hub.tags.update({self.m.evidence_tag: b"signed evidence"})
+        plan = self.run_publication(False)
+        self.assertTrue(dockerhub.eligible(plan))
+        self.assertFalse(plan["copy_or_repair_image"])
+        self.run_publication(True)
+        self.m.copy.assert_called_once()
+        self.m.put_latest.assert_called_once_with(RAW)
+        self.assertFalse(dockerhub.eligible(self.run_publication(False)))
+
+    def test_hub_cannot_roll_back_or_publish_after_ghcr_advances(self):
+        self.main_publication()
+        with patch.object(self.m, "main_is_current", side_effect=[True, False]):
+            self.assertFalse(dockerhub.eligible(self.run_publication(False)))
+        self.m.hub.tags["latest"] = b"other"
+        self.previous.return_value = {"build": self.m.build | {"run_number": 9}}
+        with self.assertRaisesRegex(ValueError, "newer main build"):
+            self.run_publication(True)
+        self.m.login.assert_not_called()
+        self.previous.return_value = {"build": self.m.build | {"run_number": 7}}
+        self.m.copy_evidence.side_effect = lambda _: (
+            self.m.hub.tags.update({self.m.evidence_tag: b"signed evidence"}),
+            self.m.source.tags.update(latest=b"newer main"))
+        with self.assertRaisesRegex(ValueError, "GHCR latest changed"):
+            self.run_publication(True)
+        self.m.put_latest.assert_not_called()
 
     def test_new_stable_mirror_checks_both_ghcr_version_tags(self):
         m = dockerhub.DockerHubPublisher(self.args, self.root)
@@ -279,6 +331,52 @@ class DockerHubPolicy(unittest.TestCase):
             write.assert_called_once_with("registry", "login", "docker.io", "--user", "publishbot",
                                           "--pass-stdin", data=b"fixture")
             self.assertEqual(m.hub.image, "docker.io/enthouan/komodo-mcp")
+
+    def test_manual_window_and_exact_main_caller_are_separate(self):
+        workflow = (dockerhub.ROOT / ".github/workflows/dockerhub.yml").read_text()
+        preview, writers = workflow.split("\n  publish:\n")
+        manual, latest = writers.split("\n  latest:\n")
+        prefix = "enthouan/komodo-mcp/.github/workflows/"
+        direct = prefix + "dockerhub.yml@refs/heads/main"
+        trusted = prefix + "main-image.yml@refs/heads/main"
+        self.assertNotIn("DOCKERHUB_ALLOW_MANUAL_RECOVERY", preview + latest)
+        self.assertIn("github.workflow_ref == '" + direct + "'", manual)
+        self.assertIn("github.workflow_ref == '" + trusted + "'", latest)
+        self.assertNotIn(trusted, manual)
+        self.assertNotIn(direct, latest)
+        self.assertIn("github.event_name == 'workflow_dispatch'", manual)
+        self.assertIn("vars.PUBLISH_MAIN_IMAGES == 'true'", latest)
+        self.assertIn("github.event.inputs.revision", latest)
+        self.assertIn("github.event.workflow_run.head_sha", latest)
+        self.assertIn("concurrency: &writer", manual)
+        self.assertIn("concurrency: *writer", latest)
+        for job in (manual, latest):
+            self.assertIn("needs: preview", job)
+            self.assertIn("inputs.publish && needs.preview.outputs.eligible == 'true'", job)
+            self.assertIn("environment: dockerhub", job)
+            self.assertNotIn("secrets.", job.split("run: |")[0])
+        self.assertIn("ALLOW_RECOVERY: ${{ vars.DOCKERHUB_ALLOW_MANUAL_RECOVERY }}", manual)
+        self.assertNotIn("inputs.tag", manual)
+        self.assertIn("- *checkout\n      - *regctl\n      - *reconcile", latest)
+
+        def allowed(job, **env):
+            first_step = job.split("    steps:\n", 1)[1].split("      - ", 2)[1]
+            script = textwrap.dedent(first_step.split("run: |\n", 1)[1])
+            return subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True).returncode == 0
+
+        for tag in ("latest", "v1.0.0", "v1.1.0-rc.1"):
+            for flag in ("", "false", "TRUE", "1", "true"):
+                self.assertEqual(allowed(manual, DOCKERHUB_TAG=tag, ALLOW_RECOVERY=flag), flag == "true")
+            self.assertFalse(allowed(manual, DOCKERHUB_TAG=tag))
+        for event, key in (("workflow_dispatch", "REQUESTED_SHA"), ("workflow_run", "COMPLETED_SHA")):
+            env = dict(GITHUB_EVENT_NAME=event, GITHUB_WORKFLOW_REF=trusted, GITHUB_REF_PROTECTED="true",
+                       GITHUB_SHA=REVISION, DOCKERHUB_REVISION=REVISION, DOCKERHUB_TAG="latest",
+                       REQUESTED_SHA="", COMPLETED_SHA="", ALLOW_RECOVERY="")
+            env[key] = REVISION
+            self.assertTrue(allowed(latest, **env))
+            for change in ({key: "a" * 40}, {"GITHUB_WORKFLOW_REF": direct}, {"GITHUB_REF_PROTECTED": "false"},
+                           {"GITHUB_SHA": "b" * 40}, {"DOCKERHUB_TAG": "v1.0.0"}, {"GITHUB_EVENT_NAME": "push"}):
+                self.assertFalse(allowed(latest, **(env | change | {"ALLOW_RECOVERY": "true"})))
 
     def test_workflow_serializes_all_writer_tags(self):
         workflow = (dockerhub.ROOT / ".github/workflows/dockerhub.yml").read_text()

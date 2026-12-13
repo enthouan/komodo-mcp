@@ -1,10 +1,21 @@
 name: Native distribution
+run-name: ${{ inputs.recovery_revision && format('Recover main image {0}', github.sha) || '' }}
 
 on:
   pull_request:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      recovery_revision:
+        description: Expected protected main SHA for main-image recovery only
+        type: string
+
+# Let recovery join a native build already underway, including a standalone
+# dispatch. Other refs keep their independent builds.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && format('main-image-{0}', github.sha) || format('native-{0}', github.run_id) }}
+  queue: max
 
 permissions:
   contents: read
@@ -25,6 +36,11 @@ jobs:
         with:
           ref: ${{ env.REVISION }}
           persist-credentials: false
+      - if: inputs.recovery_revision != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_MAIN_IMAGES: ${{ vars.PUBLISH_MAIN_IMAGES }}
+        run: python3 scripts/main_recovery.py native-distribution
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: 1.99.1

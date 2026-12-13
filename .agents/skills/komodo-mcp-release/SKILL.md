@@ -42,6 +42,14 @@ for a particular merge or publication in that session's evidence.
 
 ### Docker Hub publishing
 
+Before `publish` for any stable v1+ release **including v1.0.0**, an opted-in
+prerelease or a direct mirror repair, arrange the owner-authorized
+[manual publication window](../../../docs/releases/dockerhub.md#manual-publication-window).
+Verify the `dockerhub` reviewer, protected main and disabled administrator
+bypass before enabling the environment variable
+`DOCKERHUB_ALLOW_MANUAL_RECOVERY=true`. The helper dispatches `dockerhub.yml`
+directly. Its initial version write requires the same gate as recovery.
+
 For new stable v1+ releases, `publish` verifies the release's exact GHCR index
 and evidence, adds the numeric GHCR version tag and dispatches the `dockerhub`
 preview and protected writer. The writer publishes the matching exact Hub tag
@@ -59,11 +67,15 @@ python3 scripts/release.py dockerhub --version X.Y.Z --commit CAPTURED_MERGED_SH
   --receipt target/release-publication.json
 ```
 
-For authorized recovery, add `--authorized`. The writer in the protected
+Read-only previews work with the flag unset. For authorized recovery within the
+window, add `--authorized`. The writer in the protected
 `dockerhub` environment receives the dedicated Hub credential after reviewer
 approval. Record its publication result independently from the primary receipt.
-The main publication workflow owns both `latest` aliases and supplies its
-verified GHCR digest to the same Hub writer. See [the Docker Hub runbook](../../../docs/releases/dockerhub.md)
+On success, failure or cancellation, remove the variable, drain or reject
+pending manual writers under review and verify the previous protections.
+Keep review until safe cutover. The main publication workflow owns both
+`latest` aliases and supplies its verified digest to a separate Hub job that
+needs no manual flag. See [the Docker Hub runbook](../../../docs/releases/dockerhub.md)
 for owner setup, cutover, recovery and public acceptance.
 
 ## Tools and initial inspection
@@ -263,7 +275,10 @@ silently substitute the newer tip.
 
 After authorization for the exact version, work from its validated checkout.
 For v0.8.0 and later, select green runs of `native-distribution.yml` and
-`container-distribution.yml` on the exact captured main commit. Record both
+`container-distribution.yml` on the exact captured main commit. Exclude
+`Recover main image <SHA>` container runs because they omit the versioned
+candidate. Before a mirrored release, confirm the [Docker Hub publishing](#docker-hub-publishing)
+window is active. Record both
 numeric run IDs and attempts. Use the same output file for every publication
 or recovery of that candidate. Preserve the file and its SHA-256 in the
 release record. It records the original candidates before publication as

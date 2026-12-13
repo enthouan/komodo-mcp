@@ -1,4 +1,4 @@
-"""Promote the tested, signed Container distribution candidate for protected main."""
+"""Recover or promote a tested, signed image of protected main."""
 
 import json
 import os
@@ -12,31 +12,23 @@ import public_evidence
 from container_release import ARCHIVE, INDEX, ROOT
 from dockerhub_registry import SOURCE, Reader, tag_digest
 from release import Git, GitHub
-from release_artifacts import REPO, Packages, candidate_run, require
-
-WORKFLOW = "container-distribution"
-MAIN = "refs/heads/main"
+from release_artifacts import REPO, ArtifactUnavailable, Packages, candidate_run, recovery_build, require
+from main_recovery import CONTAINER, MAIN, NATIVE, check_context, matching_runs, next_build, protected_main
 
 
 def completed_candidate(event, *, event_name, repo, ref):
     require((event_name, repo, ref) == ("workflow_run", REPO, MAIN)
             and event["action"] == "completed", "expected a protected main workflow completion")
     run = event["workflow_run"]
-    require(run["path"] == f".github/workflows/{WORKFLOW}.yml"
-            and run["event"] in {"push", "workflow_dispatch"} and run["head_branch"] == "main"
+    require(((run["path"] == f".github/workflows/{CONTAINER}.yml" and run["event"] in {"push", "workflow_dispatch"})
+             or (run["path"] == f".github/workflows/{NATIVE}.yml" and run["event"] == "workflow_dispatch"))
+            and run["head_branch"] == "main"
             and run["repository"]["full_name"] == REPO and (run.get("head_repository") or {}).get("full_name") == REPO
             and run["status"] == "completed" and run["conclusion"] == "success"
             and re.fullmatch("[0-9a-f]{40}", run["head_sha"])
             and all(type(run[key]) is int and run[key] > 0 for key in ("id", "run_attempt")),
-            "expected a successful upstream main Container distribution attempt")
+            "expected a successful upstream main distribution attempt")
     return run
-
-
-def protected_main(github):
-    branch = github.api("branches/main")
-    require(branch["name"] == "main" and branch["protected"] is True
-            and re.fullmatch("[0-9a-f]{40}", branch["commit"]["sha"]), "remote main must be protected")
-    return branch["commit"]["sha"]
 
 
 def superseded(git, reader, current, candidate):
@@ -78,7 +70,7 @@ def promote(git, github, packages, reader):
 
     proof = public_evidence.verify_public(reader, identity)
     if previous != identifier:
-        for scope, workflow in (("native", "native-distribution"), ("oci", WORKFLOW)):
+        for scope, workflow in (("native", NATIVE), ("oci", CONTAINER)):
             run = identity[scope + "_run"]
             candidate_run(github, run["run_id"], revision, workflow, attempt=run["run_attempt"])
         require(tag_digest(reader, "latest") == previous, "GHCR latest changed during promotion")
@@ -93,26 +85,85 @@ def promote(git, github, packages, reader):
             "evidence_digest": proof["manifest_digest"]}
 
 
-def main():
-    run = completed_candidate(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes()),
-                              event_name=os.environ["GITHUB_EVENT_NAME"], repo=os.environ["GITHUB_REPOSITORY"],
-                              ref=os.environ["GITHUB_REF"])
-    git, github = Git(ROOT), GitHub()
-    git.origin()
-    revision = run["head_sha"]
-    if protected_main(github) != revision:
-        print("Skipped GHCR latest because main advanced before candidate verification.")
-        return
-    version = tomllib.loads(git.source("Cargo.toml", revision))["package"]["version"]
+def promote_run(git, github, reader, revision, version, run):
     with tempfile.TemporaryDirectory(prefix="komodo-main-") as directory:
         packages = Packages.download(github, Path(directory), revision, version, None, run["id"],
                                      main_attempt=run["run_attempt"])
         print(json.dumps(packages.identity, indent=2), flush=True)
-        published = promote(git, github, packages, Reader(SOURCE, {}))
-    if published:
-        print(json.dumps(published, indent=2))
+        return promote(git, github, packages, reader)
+
+
+def published_main(git, reader, revision, version):
+    identifier = tag_digest(reader, "latest")
+    if not identifier:
+        return None
+    proof = public_evidence.verify_main(reader, identifier)
+    build = proof["build"]
+    if build["revision"] != revision:
+        git.run("merge-base", "--is-ancestor", build["revision"], revision)
+        return None
+    require(build["version"] == version, "published version differs from the selected revision")
+    require(tag_digest(reader, "latest") == identifier, "GHCR latest changed during recovery")
+    print(json.dumps(proof, indent=2))
+    return {"revision": revision, "digest": identifier, "evidence_digest": proof["manifest_digest"],
+            "source_sha256": proof["native"]["subjects"][f"komodo-mcp-v{version}-source.tar.gz"]}
+
+
+def reconcile(git, github, reader, event):
+    revision = check_context(git, event, "main-image")
+    native = container = None
+    if os.environ["GITHUB_EVENT_NAME"] == "workflow_run":
+        run = completed_candidate(event, event_name=os.environ["GITHUB_EVENT_NAME"],
+                                  repo=os.environ["GITHUB_REPOSITORY"], ref=os.environ["GITHUB_REF"])
+        if revision != run["head_sha"]:
+            print("Skipped completion from a superseded revision.")
+            return None
+        workflow = NATIVE if run["path"] == f".github/workflows/{NATIVE}.yml" else CONTAINER
+        selected = candidate_run(github, run["id"], revision, workflow, attempt=run["run_attempt"])
+        require(selected["event"] == run["event"] and selected["run_number"] == run["run_number"],
+                "completion differs from the selected Actions run")
+        if workflow == NATIVE:
+            native = selected
+            if not recovery_build(native):
+                print("Standalone Native distribution has no publication request.")
+                return None
+        else:
+            container = selected
+    if protected_main(github) != revision:
+        print("Skipped publication because main advanced.")
+        return None
+    version = tomllib.loads(git.source("Cargo.toml", revision))["package"]["version"]
+    if container and not recovery_build(container):
+        # Ordinary pushes and intentional exact-input builds own their original attempt.
+        return promote_run(git, github, reader, revision, version, container)
+    if published := published_main(git, reader, revision, version):
+        if protected_main(github) != revision:
+            print("Skipped recovery because main advanced during evidence verification.")
+            return None
+        return published
+    if container:
+        return promote_run(git, github, reader, revision, version, container)
+
+    runs = matching_runs(github, revision, CONTAINER)
+    if any(r["status"] != "completed" for r in runs):
+        print("An existing container build will signal completion.")
+        return None
+    for run in runs:
+        if run["conclusion"] == "success":
+            try:
+                return promote_run(git, github, reader, revision, version, run)
+            except ArtifactUnavailable as error:
+                print(error)
+    return next_build(github, revision, version, native)
+
+
+def main():
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+    result = reconcile(Git(ROOT), GitHub(), Reader(SOURCE, {}), event)
+    if result:
+        print(json.dumps(result, indent=2))
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-            for name, value in published.items():
+            for name, value in result.items():
                 print(f"{name}={value}", file=output)
 
 

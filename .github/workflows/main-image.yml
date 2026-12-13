@@ -1,12 +1,23 @@
 name: Publish main image
 
 on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Confirmed full commit SHA at the tip of protected main
+        type: string
+        required: true
   workflow_run:
-    workflows: [Container distribution]
+    workflows: [Native distribution, Container distribution]
     branches: [main]
     types: [completed]
 
 permissions: {}
+
+# Serialize retries through Hub review without blocking a newer revision.
+concurrency:
+  group: main-image-${{ github.sha }}
+  queue: max
 
 jobs:
   ghcr:
@@ -14,11 +25,15 @@ jobs:
       vars.PUBLISH_MAIN_IMAGES == 'true' &&
       github.repository == 'enthouan/komodo-mcp' &&
       github.ref == 'refs/heads/main' && github.ref_protected &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.workflow_ref == 'enthouan/komodo-mcp/.github/workflows/main-image.yml@refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.path == '.github/workflows/container-distribution.yml' &&
       github.event.workflow_run.conclusion == 'success' &&
-      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
+      ((github.event.workflow_run.path == '.github/workflows/container-distribution.yml' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')) ||
+      (github.event.workflow_run.path == '.github/workflows/native-distribution.yml' &&
+      github.event.workflow_run.event == 'workflow_dispatch'))))
     permissions:
       actions: read
       contents: read
@@ -30,6 +45,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     outputs:
+      selection_attempt: ${{ github.run_attempt }}
+      build: ${{ steps.promote.outputs.build }}
+      native_run: ${{ steps.promote.outputs.native_run }}
+      native_attempt: ${{ steps.promote.outputs.native_attempt }}
+      native_artifact: ${{ steps.promote.outputs.native_artifact }}
+      native_digest: ${{ steps.promote.outputs.native_digest }}
       revision: ${{ steps.promote.outputs.revision }}
       digest: ${{ steps.promote.outputs.digest }}
       source_sha256: ${{ steps.promote.outputs.source_sha256 }}
@@ -40,13 +61,50 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
-      - name: Verify the exact signed candidate and promote GHCR latest
+      - name: Verify the publication, promote the exact candidate or select a missing build
         id: promote
         env:
+          PUBLISH_MAIN_IMAGES: ${{ vars.PUBLISH_MAIN_IMAGES }}
           GH_TOKEN: ${{ github.token }}
           GHCR_USERNAME: ${{ github.actor }}
           GHCR_TOKEN: ${{ github.token }}
         run: python3 scripts/main_image.py
+
+  build:
+    needs: ghcr
+    if: vars.PUBLISH_MAIN_IMAGES == 'true' && needs.ghcr.outputs.build != ''
+    permissions:
+      actions: write
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch only the missing stage for this revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SELECTION_ATTEMPT: ${{ needs.ghcr.outputs.selection_attempt }}
+          REVISION: ${{ needs.ghcr.outputs.revision }}
+          BUILD: ${{ needs.ghcr.outputs.build }}
+          NATIVE_RUN: ${{ needs.ghcr.outputs.native_run }}
+          NATIVE_ATTEMPT: ${{ needs.ghcr.outputs.native_attempt }}
+          NATIVE_ARTIFACT: ${{ needs.ghcr.outputs.native_artifact }}
+          NATIVE_DIGEST: ${{ needs.ghcr.outputs.native_digest }}
+        run: |
+          # An earlier dispatch may have succeeded even if its response was lost.
+          if [[ "$SELECTION_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]]; then
+            echo "::error::Rerun all jobs to recheck publication before dispatching another build."
+            exit 1
+          fi
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq 'select(.protected) | .commit.sha')
+          [[ "$tip" == "$REVISION" && "$GITHUB_SHA" == "$REVISION" ]] || exit 1
+          args=(--repo "$GITHUB_REPOSITORY" --ref main -f "recovery_revision=$REVISION")
+          case "$BUILD" in
+            native) gh workflow run native-distribution.yml "${args[@]}" ;;
+            container) gh workflow run container-distribution.yml "${args[@]}" \
+              -f "native_run=$NATIVE_RUN" -f "native_attempt=$NATIVE_ATTEMPT" \
+              -f "native_artifact=$NATIVE_ARTIFACT" -f "native_digest=$NATIVE_DIGEST" ;;
+            *) exit 1 ;;
+          esac
 
   dockerhub:
     needs: ghcr

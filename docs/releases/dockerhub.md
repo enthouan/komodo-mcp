@@ -17,23 +17,140 @@ deployment environment for Docker Hub.
 
 1. Sign in to Docker Hub as the owner of `enthouan`. Create or confirm the public `komodo-mcp` repository and check the namespace and repository name in its settings. Confirm the public [repository metadata](https://hub.docker.com/v2/namespaces/enthouan/repositories/komodo-mcp) independently while signed out. It returned HTTP 404 at the pre-cut inspection. To enforce the version-pin policy in Hub, select **Specific tags are immutable** and match version and evidence tags with `^([0-9]+[.][0-9]+[.][0-9]+([-_].*)?|sha256-[0-9a-f]{64}[.]evidence)$`. Keep `latest` mutable. [Docker Hub tag settings](https://docs.docker.com/docker-hub/repos/manage/hub-images/immutable-tags/)
 2. Create a dedicated Docker Hub publishing token with repository Read and Write. Exclude Delete and unrelated access. Use repository-scoped access where available. For a personal namespace, a dedicated collaborator granted access only to this repository limits the reach of its personal access token. Enter the token privately in the `DOCKERHUB_TOKEN` secret of the `dockerhub` GitHub environment. Set the environment variable `DOCKERHUB_USERNAME` to the collaborator login when using one. It defaults to the namespace owner, `enthouan`; a personal token inherits its account's repository access within its selected permissions. [Docker token settings](https://docs.docker.com/security/access-tokens/personal-access-tokens/).
-3. In the upstream repository's [environment settings](https://github.com/enthouan/komodo-mcp/settings/environments), confirm the protected-branch restriction, maintainer review, and disabled admin bypass for `dockerhub`. Confirm the live protection for `main` against [the repository policy](../maintenance.md). The workflow accepts protected `main` for both reviewed automation and manual dispatch. Review each preview and approve its deployment as appropriate. The unattended caller takes inputs directly from a successful trusted GHCR promotion. Manual recovery needs explicit owner authorization for the selected digest and uses the same protected reviewer gate. Keep that gate in place unless an authorized policy change provides an equivalent approval mechanism for manual writes.
+3. In the upstream repository's [environment settings](https://github.com/enthouan/komodo-mcp/settings/environments), confirm the `dockerhub` branch restriction to protected `main`, disabled administrator bypass and the existing required reviewer. Check the live protection against [the repository policy](../maintenance.md). **Keep the reviewer until the authorized cutover below.** Leave `DOCKERHUB_ALLOW_MANUAL_RECOVERY` unset. Verify that no repository or organization variable supplies it and that no higher-scope secret supplies the Hub token.
 4. Check that the GHCR package is public and grants this repository's Actions token write access. Reserve `latest` for the reviewed writers. GitHub serializes both alias writers through read-back, and registry writes have no cross-client compare-and-swap. Before enabling the main publisher, inspect any pending Docker Hub deployments and drain or reject any older writers that still carry the stable-release `latest` policy.
 
-The main caller passes `DOCKERHUB_TOKEN` by name. The reusable workflow resolves its value in the protected writer's environment after review. Keep the credential in the `dockerhub` environment. [GitHub reusable workflow secrets](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)
+The main caller passes `DOCKERHUB_TOKEN` by name. Keep the credential in the
+`dockerhub` environment. Only the reconciliation step uses it, after deployment
+protection and the writer's first-step checks.
+[GitHub reusable workflow secrets](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)
 
 ## Cutover
 
-1. Land the reviewed workflows after approval. Keep the repository variable `PUBLISH_MAIN_IMAGES` unset during preparation. Confirm the owner setup above, including the reviewer and the private token.
-2. Use [#51](https://github.com/enthouan/komodo-mcp/issues/51) to cut and independently verify v1.0.0. The primary receipt supplies the first public version for [#153](https://github.com/enthouan/komodo-mcp/issues/153). Review the preview before approving the exact-version writer. Use the public install checks below for [#52](https://github.com/enthouan/komodo-mcp/issues/52). The 0.x releases keep their original GHCR references.
-3. With authorization for the main registry writes, set `PUBLISH_MAIN_IMAGES=true` in the upstream repository's Actions variables. The next successful Container distribution on protected `main` triggers promotion. To start on the current tip, dispatch `container-distribution.yml` on `main` with the run ID and attempt of a successful Native distribution for that exact commit. If a candidate attempt needs a rerun, rerun all jobs so the candidate, runtime and signing artifacts share one attempt.
-4. Verify both public results below. Publish the reviewed overview and activate the website links after the advertised references pass. Keep #153 open through public verification.
+1. Land the guarded workflows on protected `main` with the reviewer in place.
+   `PUBLISH_MAIN_IMAGES=true` enables promotion and the Dependabot coordinator.
+   Inspect the preview and review any deployment for the intended digest.
+2. Inventory prior `dockerhub.yml` dispatches and `main-image.yml` callers, including
+   queued, waiting and in-progress attempts. Finish or reject old writers under
+   review. [GitHub permits reruns for 30 days from the original run and retains its SHA and ref](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs).
+   Rerunning old code can bypass the new guard. Check the actual run history
+   again at activation. Keep review until all old runs capable of unguarded
+   writes have aged out and any attempts started before expiry have drained.
+   [Run 48430478053](https://github.com/enthouan/komodo-mcp/actions/runs/48430478053)
+   is a pre-cutover caller. Never retry an old writer to repair a missing image.
+3. With separate owner authorization, verify the flag is absent, no manual
+   writer is pending, branch protection and environment restrictions are intact,
+   and administrator bypass is disabled. Remove the reviewer only then. Read
+   back the settings and [verify both public results](#verify-published-main).
+   Restore review first if rolling back to an older writer or if any check fails.
+
+After cutover, the `latest` job runs unattended for a verified `main-image.yml`
+promotion or exact-revision recovery. It checks the original caller and SHA
+even when the event is `workflow_dispatch`. Direct `dockerhub.yml` previews
+remain read-only. Direct writes use a separate job that fails before checkout
+or registry credentials unless the environment flag is exactly `true`.
+Both writers require a successful preview and share the GHCR writer lock.
+
+### Manual publication window
+
+Use this window for **every direct write**, including initial stable release
+publication, opted-in prerelease mirrors, exact-version retries and direct
+`latest` repair. Prefer [main image recovery](#recover-a-missing-main-image)
+for the current tip. A read-only preview needs no window.
+
+1. Obtain owner authorization for the exact release or repair. Record the
+   reviewed workflow revision, source revision, tag and available receipt and
+   digest. Check for other queued writers. The reviewer affects routine main
+   publication during the window too.
+2. Before running `scripts/release.py publish` for a mirrored release or
+   requesting any direct write, require **enthouan** as the `dockerhub`
+   reviewer, allow self-review for the owner and keep administrator bypass
+   disabled. Verify the reviewer and protected-main restriction. Only then set
+   the **environment** variable `DOCKERHUB_ALLOW_MANUAL_RECOVERY=true`.
+3. Run the authorized command. Verify the GHCR receipt, signed evidence and
+   preview in that run before approving only the expected pending deployment.
+   For an initial release, obtain the receipt from the primary publication.
+4. On completion, failure or cancellation, remove the variable and confirm it
+   is absent. Check queued, waiting and running writers, including retries.
+   Drain or reject outstanding manual attempts under review. Restore the
+   previous reviewer policy only after those checks and the cutover conditions
+   above hold. Recheck the branch rule and disabled bypass. Record the
+   anonymous verification and deployment outcome.
+
+## Recover a missing main image
+
+Ordinary merges start the normal push builds. For an
+[eligible Dependabot squash](../maintenance.md#automatic-squash-and-publication),
+GitHub suppresses the usual push workflow when the built-in token performs
+the merge. A separate **Dependabot Auto-Merge** job with `actions: write`
+immediately [dispatches the publisher with that token](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow).
+Its summary records the confirmed squash SHA and the returned publication run.
+The `dockerhub` preview always runs for a selected digest. Review applies
+until cutover and during manual publication windows.
+
+If dispatch fails or its response is lost, inspect the merged PR and existing
+**Publish main image** runs first. For an authorized recovery set `revision`
+to the **full 40-character merge commit** from the PR. Confirm it is still
+the protected upstream tip and that `PUBLISH_MAIN_IMAGES=true`.
+
+```sh
+gh workflow run main-image.yml --repo enthouan/komodo-mcp --ref main -f revision="$revision"
+```
+
+The [dispatch ref selects a branch or tag](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event).
+The automated caller checks the protected tip immediately before dispatch and
+always supplies the confirmed squash SHA. The publisher and requested builds
+also compare the captured SHA with the actual checkout and live protected tip.
+If `main` advances during this handoff, the old request stops. Protected-tip
+signing cannot guarantee an image for every superseded commit. Follow the
+newer commit's own publication and recover it separately if needed. Never
+substitute a newer SHA for the requested squash or roll back `latest`.
+
+Follow the run and its continuations in Actions. Recovery builds are named
+`Recover main image <SHA>`. An initial success can mean that the next stage was
+queued. Check the final publication and mirror results. If a dispatch response is
+lost, repeat the original request or rerun all publisher jobs so the selection
+reflects any work already started.
+
+| Observed state | What happens |
+| --- | --- |
+| GHCR already serves the signed revision | Reuse the index, signed source hash, evidence manifest and both original invocations, even after Actions retention. The read-only Hub preview verifies the graph and evidence. Complete parity skips deployment and all registry writes. |
+| Hub image, alias or evidence is incomplete | The protected `latest` job reconciles the verified GHCR inputs under the active environment rules. Matching indexes with a missing evidence tag still need repair. |
+| GHCR needs promotion | Verify the retained main OCI attempt and the exact native bundle identified by its receipt. Reuse the signed, tested index. |
+| A required artifact is absent or expired | Select the newest usable signed native attempt for this SHA, or dispatch Native distribution. Its successful recovery completion continues with the exact run ID and attempt. Container distribution exercises both Linux platforms over both transports and triggers promotion. |
+| Another build is running | Follow that build's completion. Retry the same request if it fails. Duplicate requests queue per revision. Conflicting identities, unverifiable signatures and inconclusive reads require investigation. |
+
+Each internal dispatch starts a build with its original signing workflow.
+Each build sends one [`workflow_run` completion](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)
+to the publisher, within GitHub’s three-level limit. The completion runs on the
+default branch, so its checkout must still match the triggering run’s `head_sha`.
+The Hub preview uses a reusable workflow. No recovery runner waits for another build.
+
+Recovery builds only the signed `main` OCI variant, with the same amd64 and
+arm64 stdio and authenticated HTTP checks. It supplies no versioned release
+candidate. Ordinary protected-main pushes and standalone container dispatches
+retain both variants. Standalone native dispatch remains available without `recovery_revision`. To
+intentionally produce a new container candidate, dispatch `container-distribution.yml`
+on `main` with both `native_run` and `native_attempt` for that exact commit. Leave
+the recovery fields empty. Rerun all build jobs together to keep artifacts on one
+attempt. Use the [exact-version procedure](#publish-or-recover-an-exact-version)
+for releases.
+
+**Live automated squash and recovery rehearsals pending authorization.**
+Record the PR, check attempts, merge response, dispatch run, triggering SHA,
+build attempts, promotion, preview and any approved deployment. Repeat the request
+after verification to confirm that it creates no build, write or deployment.
 
 ## Verify published main
 
 The protected publisher acquires the completed Container distribution attempt and its exact Native distribution inputs by immutable Actions artifact ID and digest. It authenticates both signatures, checks the platform images and all four runtime results, and stages the image and durable evidence on GHCR. A fresh protected-main check and the order of signed workflow runs and attempts govern the alias write. Once GHCR confirms the public alias, the `dockerhub` preview and protected writer receive the digest and evidence identity. A newer GHCR promotion supersedes a queued Hub copy. A failed later build leaves the last published GHCR digest eligible for Hub recovery.
 
-Use the `revision`, runtime `version` and index `digest` for the currently published main build. Run from a checkout that has the verifier.
+Use the confirmed merge SHA as `revision`, the package `version` from that commit’s
+`Cargo.toml`, and the verified index `digest` from promotion or recovery. Run from
+a checkout that has the verifier. Inspect each command’s result independently.
+Require both outputs to match the expected revision and index, and compare
+`platforms.linux/amd64`, `platforms.linux/arm64`, `manifest_digest`, the native
+source subject hash and both signed invocation URLs across registries.
 
 ```sh
 for registry in ghcr.io docker.io; do
@@ -46,7 +163,7 @@ Each command reads `latest`, the index and both platform manifests anonymously, 
 
 ### Retry the main copy
 
-Rerun a failed Hub job or start a fresh preview on protected `main`. Use the `revision`, `digest`, `source_sha256` and `evidence_digest` from the GHCR promotion. The recovery remains eligible as long as GHCR still serves that exact index at `latest`. It uses the durable public evidence after Actions artifacts expire.
+For the protected tip, use the one-dispatch recovery above. For a direct preview on protected `main`, use the `revision`, `digest`, `source_sha256` and `evidence_digest` from the GHCR promotion. The recovery remains eligible as long as GHCR still serves that exact index at `latest`. It uses the durable public evidence after Actions artifacts expire.
 
 ```sh
 gh workflow run dockerhub.yml --repo enthouan/komodo-mcp --ref main \
@@ -54,9 +171,21 @@ gh workflow run dockerhub.yml --repo enthouan/komodo-mcp --ref main \
   -f source_sha256="$source_sha256" -f evidence_digest="$evidence_digest" -f publish=false
 ```
 
-After reviewing the plan and obtaining authorization, request `publish=true` on the same inputs and review the protected deployment. A completed matching retry performs zero registry writes.
+For a direct repair, open the [manual publication window](#manual-publication-window)
+before requesting `publish=true` on those same inputs. A completed matching
+retry performs zero registry writes.
 
 ## Publish or recover an exact version
+
+**Before the first v1.0.0 publication and every mirrored release thereafter**,
+open the [manual publication window](#manual-publication-window) before the
+[release helper's publish command](../../.agents/skills/komodo-mcp-release/SKILL.md#docker-hub-publishing).
+It directly dispatches `dockerhub.yml` with `publish=true`. This exact-version
+deployment requires owner review even after unattended main cutover.
+Use [#51](https://github.com/enthouan/komodo-mcp/issues/51) for the release,
+[#153](https://github.com/enthouan/komodo-mcp/issues/153) for public verification
+and [#52](https://github.com/enthouan/komodo-mcp/issues/52) for install checks.
+Keep the original 0.x references. Activate public links only after verification.
 
 For new stable releases starting at v1.0.0, the authorized `scripts/release.py publish`
 sequence verifies the primary GitHub Release, `vX.Y.Z` image and signed evidence, then
@@ -88,8 +217,9 @@ The [pinned registry client](https://github.com/regclient/regclient/releases/tag
 discovers additional OCI referrers. GitHub access for release metadata and proof verification
 uses the workflow's read-only token.
 
-After release authorization, request the same preview followed by the protected writer
-by adding `--authorized` to the same command. Review the preview in that run before approving its deployment.
+For authorized recovery, open the manual publication window and add `--authorized`
+to the same command. Review that run's preview before approving its deployment.
+Close the window even if publication fails.
 The writer rechecks the original annotated tag, published release and source evidence,
 then recursively copies the tested image by digest with `--referrers`. It copies the evidence manifest by digest to its matching evidence tag and verifies both signed bundles against Hub's anonymously read graph. Both registries carry the original build's bytes. Record the mirror result separately from the primary receipt.
 

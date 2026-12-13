@@ -27,6 +27,10 @@ class CommandError(ReleaseError):
     """Uncertain transport/process outcome. A conflict is a ReleaseError."""
 
 
+class ArtifactUnavailable(ReleaseError):
+    """Only a confirmed absence or expiry permits recovery to rebuild."""
+
+
 def require(condition, message):
     if not condition:
         raise ReleaseError(message)
@@ -88,8 +92,16 @@ def candidate_run(github, run_id, revision, workflow, *, attempt=None):
     return run
 
 
+def recovery_build(run):
+    # Routing hint only. Acquisition must still verify the exact named artifact,
+    # attempt and signatures independently of the display title.
+    return run["event"] == "workflow_dispatch" and run["display_title"] == "Recover main image " + run["head_sha"]
+
+
 def acquire(github, root, revision, run_id, workflow, name, filenames):
     run = candidate_run(github, run_id, revision, workflow)
+    if workflow == "container-distribution" and name == f"komodo-mcp-oci-{revision}":
+        require(not recovery_build(run), "main-only recovery cannot supply a versioned release candidate")
     return acquire_run_artifact(github, root, run, name, filenames)
 
 
@@ -98,6 +110,8 @@ def acquire_run_artifact(github, root, run, name, filenames):
     run_id = run["id"]
     items = github.api(f"actions/runs/{run_id}/artifacts?per_page=100", pages=True, key="artifacts")
     matches = [a for a in items if a["name"] == name]
+    if not matches or (len(matches) == 1 and matches[0]["expired"] is True):
+        raise ArtifactUnavailable(f"missing, expired or duplicate {name}")
     require(len(matches) == 1 and matches[0]["expired"] is False, f"missing, expired or duplicate {name}")
     artifact = matches[0]
     require(type(artifact["id"]) is int and artifact["id"] > 0
@@ -164,6 +178,8 @@ class Packages:
             receipt = registry.validate_receipt(json.loads((oci / registry.RECEIPT).read_bytes()),
                                                 revision=revision, version=version, main=True)
             require(receipt["run_number"] == selected["run_number"], "main index belongs to a different run number")
+            require(receipt["run_id"] == selected["id"] and receipt["run_attempt"] == main_attempt,
+                    "main receipt belongs to a different workflow run or attempt")
             native_run = receipt["native_run"]["run_id"]
         native_run = acquire(github, native, revision, native_run, "native-distribution",
                              f"komodo-mcp-distribution-{revision}",
