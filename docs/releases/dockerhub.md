@@ -106,11 +106,15 @@ signing cannot guarantee an image for every superseded commit. Follow the
 newer commit's own publication and recover it separately if needed. Never
 substitute a newer SHA for the requested squash or roll back `latest`.
 
-Follow the run and its continuations in Actions. Recovery builds are named
-`Recover main image <SHA>`. An initial success can mean that the next stage was
-queued. Check the final publication and mirror results. If a dispatch response is
-lost, repeat the original request or rerun all publisher jobs so the selection
-reflects any work already started.
+Supply only `revision` for manual recovery. Leave `distribution`,
+`distribution_run` and `distribution_attempt` empty. Recovery builds are named
+`Recover main image <SHA>`. Follow each dispatch link through to the final
+publication and mirror results. A green dispatch means the request succeeded.
+If a dispatch response is lost, inspect the runs for that SHA and repeat the
+revision-only request so selection accounts for work already started.
+Retrying just the dispatch job increments the attempt without regenerating
+its signed artifacts. Use the revision-only request or rerun all build jobs
+so the signatures and artifacts belong to the same attempt.
 
 | Observed state | What happens |
 | --- | --- |
@@ -120,26 +124,39 @@ reflects any work already started.
 | A required artifact is absent or expired | Select the newest usable signed native attempt for this SHA, or dispatch Native distribution. Its successful recovery completion continues with the exact run ID and attempt. Container distribution exercises both Linux platforms over both transports and triggers promotion. |
 | Another build is running | Follow that build's completion. Retry the same request if it fails. Duplicate requests queue per revision. Conflicting identities, unverifiable signatures and inconclusive reads require investigation. |
 
-Each internal dispatch starts a build with its original signing workflow.
-Each build sends one [`workflow_run` completion](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)
-to the publisher, within GitHub’s three-level limit. The completion runs on the
-default branch, so its checkout must still match the triggering run’s `head_sha`.
-The Hub preview uses a reusable workflow. No recovery runner waits for another build.
+Recovery uses [explicit workflow dispatches](https://docs.github.com/en/actions/concepts/security/github_token)
+with the built-in token. After signing, each distribution calls
+`continue-main-image.yml` to request the publisher again with its exact SHA,
+workflow, run ID and attempt. Only that separate job can dispatch the next step.
+It checks the protected tip and has no checkout, signing or registry credentials.
+The publisher queues behind the distribution in the same per-commit concurrency
+group. No runner waits for a build. The publisher requires the successful
+attempt and verifies its artifacts and signatures. A missing or expired input
+on this path fails the run instead of launching the same build again.
+
+Ordinary pushes and standalone container builds still publish through the
+Container distribution `workflow_run` event. The publisher ignores recovery
+completions on that path. All paths use the same Docker Hub preview and writer.
 
 Recovery builds only the signed `main` OCI variant, with the same amd64 and
 arm64 stdio and authenticated HTTP checks. It supplies no versioned release
 candidate. Ordinary protected-main pushes and standalone container dispatches
-retain both variants. Standalone native dispatch remains available without `recovery_revision`. To
-intentionally produce a new container candidate, dispatch `container-distribution.yml`
+retain both variants. Standalone native dispatch remains available without
+`recovery_revision`. To intentionally produce a new container candidate,
+dispatch `container-distribution.yml`
 on `main` with both `native_run` and `native_attempt` for that exact commit. Leave
 the recovery fields empty. Rerun all build jobs together to keep artifacts on one
 attempt. Use the [exact-version procedure](#publish-or-recover-an-exact-version)
 for releases.
 
-**Live automated squash and recovery rehearsals pending authorization.**
+### Verifying the next automated squash
+
 Record the PR, check attempts, merge response, dispatch run, triggering SHA,
-build attempts, promotion, preview and any approved deployment. Repeat the request
-after verification to confirm that it creates no build, write or deployment.
+build attempts, promotion, preview and deployment. Check that exactly one
+`assemble (main)` job ran the `Validate native inputs and assemble the scratch OCI archive`
+step. Verify both public tags and confirm that no review was required.
+For an authorized retry test, repeat the revision-only request and confirm
+that it creates no build, write or deployment.
 
 ## Verify published main
 

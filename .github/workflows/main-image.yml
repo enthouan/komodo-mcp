@@ -7,14 +7,23 @@ on:
         description: Confirmed full commit SHA at the tip of protected main
         type: string
         required: true
+      distribution:
+        description: Internal continuation only. Leave blank for normal recovery.
+        type: string
+      distribution_run:
+        description: Exact signed distribution run ID for a continuation
+        type: string
+      distribution_attempt:
+        description: Exact signed distribution attempt for a continuation
+        type: string
   workflow_run:
-    workflows: [Native distribution, Container distribution]
+    workflows: [Container distribution]
     branches: [main]
     types: [completed]
 
 permissions: {}
 
-# Serialize retries through Hub review without blocking a newer revision.
+# Queue each continuation behind its signed build without blocking a newer revision.
 concurrency:
   group: main-image-${{ github.sha }}
   queue: max
@@ -30,10 +39,10 @@ jobs:
       (github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.conclusion == 'success' &&
-      ((github.event.workflow_run.path == '.github/workflows/container-distribution.yml' &&
-      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')) ||
-      (github.event.workflow_run.path == '.github/workflows/native-distribution.yml' &&
-      github.event.workflow_run.event == 'workflow_dispatch'))))
+      github.event.workflow_run.path == '.github/workflows/container-distribution.yml' &&
+      (github.event.workflow_run.event == 'push' ||
+      (github.event.workflow_run.event == 'workflow_dispatch' &&
+      github.event.workflow_run.display_title != format('Recover main image {0}', github.event.workflow_run.head_sha)))))
     permissions:
       actions: read
       contents: read

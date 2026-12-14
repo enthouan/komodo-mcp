@@ -86,9 +86,12 @@ pending review requests are snapshots taken by the coordinator.
 An ordinary merge keeps the automatic push build. After an automated squash,
 a separate job uses the built-in token to request
 [main image publication](releases/dockerhub.md#recover-a-missing-main-image).
+Each signed recovery build explicitly dispatches the publisher again for its
+own run and attempt. Follow the dispatch links until both registries serve
+the squash commit.
 If the merge response is uncertain, inspect the PR's merged state and exact
-squash SHA before attempting recovery. The existing Docker Hub reviewer stays
-until [safe cutover](releases/dockerhub.md#cutover). Direct writes always need
+squash SHA before attempting recovery. Routine publication runs unattended
+after [cutover](releases/dockerhub.md#cutover). Direct writes always need
 an authorized [manual publication window](releases/dockerhub.md#manual-publication-window).
 
 ## Protecting main

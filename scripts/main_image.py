@@ -20,8 +20,7 @@ def completed_candidate(event, *, event_name, repo, ref):
     require((event_name, repo, ref) == ("workflow_run", REPO, MAIN)
             and event["action"] == "completed", "expected a protected main workflow completion")
     run = event["workflow_run"]
-    require(((run["path"] == f".github/workflows/{CONTAINER}.yml" and run["event"] in {"push", "workflow_dispatch"})
-             or (run["path"] == f".github/workflows/{NATIVE}.yml" and run["event"] == "workflow_dispatch"))
+    require(run["path"] == f".github/workflows/{CONTAINER}.yml" and run["event"] in {"push", "workflow_dispatch"}
             and run["head_branch"] == "main"
             and run["repository"]["full_name"] == REPO and (run.get("head_repository") or {}).get("full_name") == REPO
             and run["status"] == "completed" and run["conclusion"] == "success"
@@ -29,6 +28,21 @@ def completed_candidate(event, *, event_name, repo, ref):
             and all(type(run[key]) is int and run[key] > 0 for key in ("id", "run_attempt")),
             "expected a successful upstream main distribution attempt")
     return run
+
+
+def recovery_completion(github, revision, inputs):
+    """Bind a continuation to the exact successful run. Never fall back to rebuilding its inputs."""
+    workflow = inputs.get("distribution", "")
+    run_id = inputs.get("distribution_run", "")
+    attempt = inputs.get("distribution_attempt", "")
+    if not any((workflow, run_id, attempt)):
+        return None, None
+    require(workflow in (NATIVE, CONTAINER)
+            and all(isinstance(n, str) and re.fullmatch("[1-9][0-9]{0,19}", n) for n in (run_id, attempt)),
+            "expected a complete recovery workflow, run and attempt")
+    selected = candidate_run(github, int(run_id), revision, workflow, attempt=int(attempt))
+    require(recovery_build(selected), "expected a main recovery distribution")
+    return (selected, None) if workflow == NATIVE else (None, selected)
 
 
 def superseded(git, reader, current, candidate):
@@ -111,24 +125,21 @@ def published_main(git, reader, revision, version):
 
 def reconcile(git, github, reader, event):
     revision = check_context(git, event, "main-image")
-    native = container = None
     if os.environ["GITHUB_EVENT_NAME"] == "workflow_run":
+        native = None
         run = completed_candidate(event, event_name=os.environ["GITHUB_EVENT_NAME"],
                                   repo=os.environ["GITHUB_REPOSITORY"], ref=os.environ["GITHUB_REF"])
         if revision != run["head_sha"]:
             print("Skipped completion from a superseded revision.")
             return None
-        workflow = NATIVE if run["path"] == f".github/workflows/{NATIVE}.yml" else CONTAINER
-        selected = candidate_run(github, run["id"], revision, workflow, attempt=run["run_attempt"])
-        require(selected["event"] == run["event"] and selected["run_number"] == run["run_number"],
+        container = candidate_run(github, run["id"], revision, CONTAINER, attempt=run["run_attempt"])
+        require(container["event"] == run["event"] and container["run_number"] == run["run_number"],
                 "completion differs from the selected Actions run")
-        if workflow == NATIVE:
-            native = selected
-            if not recovery_build(native):
-                print("Standalone Native distribution has no publication request.")
-                return None
-        else:
-            container = selected
+        if recovery_build(container):
+            print("Recovery builds explicitly dispatch their own continuation.")
+            return None
+    else:
+        native, container = recovery_completion(github, revision, event["inputs"])
     if protected_main(github) != revision:
         print("Skipped publication because main advanced.")
         return None

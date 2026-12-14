@@ -25,6 +25,12 @@ on:
         description: Verified native archive digest for main-image recovery only
         type: string
 
+# Queue the publisher behind its signed recovery build. Ordinary push builds
+# must still run alongside Native distribution while waiting for its bundle.
+concurrency:
+  group: ${{ inputs.recovery_revision && format('main-image-{0}', github.sha) || format('container-{0}', github.run_id) }}
+  queue: max
+
 permissions:
   contents: read
 
@@ -222,3 +228,13 @@ jobs:
         with:
           scope: oci
           artifact_suffix: ${{ matrix.variant == 'main' && '-main' || '' }}
+
+  continue-publication:
+    needs: attest
+    if: github.event_name == 'workflow_dispatch' && inputs.recovery_revision == github.sha
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/continue-main-image.yml
+    with:
+      distribution: container-distribution
