@@ -14,7 +14,7 @@ distribution = ["dep:openssl"]
 aho-corasick = "1"
 anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
-chrono = "=0.4.45"
+chrono = "=0.4.46"
 http-body-util = "0.1"
 komodo_client = { version = "=2.3.2", default-features = false }
 openssl = { version = "0.10", optional = true, features = ["vendored"] }
