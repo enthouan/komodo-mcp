@@ -175,3 +175,13 @@ jobs:
       - uses: ./.github/actions/sign-distribution
         with:
           scope: native
+
+  continue-publication:
+    needs: attest
+    if: github.event_name == 'workflow_dispatch' && inputs.recovery_revision == github.sha
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/continue-main-image.yml
+    with:
+      distribution: native-distribution

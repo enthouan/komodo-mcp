@@ -15,10 +15,10 @@ native downloads. For v1.0.0 and later, GitHub provides the automatic ZIP and ta
 The Releases API must report zero uploaded assets. GHCR is the default image registry.
 The authoritative publisher is
 `python3 scripts/release.py publish`; there is no automatic release workflow.
-Candidate CI uses read-only permissions apart from isolated Sigstore signing on
-protected main. The separate trusted main promotion job publishes the verified
-commit-addressed image at GHCR `latest`. Run one authorized exact-version
-publication sequence at a time.
+Candidate builds use read-only permissions. Separate jobs sign on protected
+main and, for recovery only, dispatch the publisher after signing. The trusted
+main promotion job publishes the verified commit-addressed image at GHCR
+`latest`. Run one authorized exact-version publication sequence at a time.
 
 Honor the user's existing authorization for the exact release:
 
@@ -86,7 +86,8 @@ branch/PR/comment write and Actions read access. Publication needs Git tag push
 and GitHub Contents write access, including visibility of draft releases. Packaged
 publication also needs Actions read access and authenticated GHCR access for
 this package. Use the container adapter’s registry credentials and its documented
-client prerequisites. Candidate workflows run with read-only permissions.
+client prerequisites. Recovery grants Actions write access only to the
+separate dispatch job in each distribution workflow.
 Tracking closure needs Issues/Projects write access. Node/npm are needed for
 the existing benchmark, not the MCP version verifier. Never print credentials.
 

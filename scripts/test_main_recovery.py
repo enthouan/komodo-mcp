@@ -44,6 +44,12 @@ NATIVE = run(recovery.NATIVE, 15, 3)
 OCI = run(recovery.CONTAINER, 17, 2, run_number=53)
 
 
+def continuation(run):
+    return DISPATCH | {"inputs": {"revision": SHA, "distribution": Path(run["path"]).stem,
+                                  "distribution_run": str(run["id"]),
+                                  "distribution_attempt": str(run["run_attempt"])}}
+
+
 class Recovery(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -147,14 +153,16 @@ class Recovery(unittest.TestCase):
         self.runs = [NATIVE]
         expected = {"revision": SHA, "build": "container", "native_run": 15, "native_attempt": 3,
                     "native_artifact": self.files[15][0]["id"], "native_digest": self.files[15][0]["digest"]}
-        self.assertEqual(self.reconcile(NATIVE), expected)
+        self.assertEqual(self.reconcile(event=continuation(NATIVE)), expected)
         self.assertEqual(self.reconcile(), expected)
         self.runs.append(OCI | {"status": "in_progress", "conclusion": None})
         self.assertIsNone(self.reconcile())
-        self.assertIsNone(self.reconcile(NATIVE))
+        self.assertIsNone(self.reconcile(event=continuation(NATIVE)))
         self.runs[-1] = OCI
-        for trigger in (OCI, None):
-            self.assertEqual(self.reconcile(trigger), {"promoted": True})
+        self.assertIsNone(self.reconcile(OCI))  # duplicate workflow_run is ignored
+        self.promote.assert_not_called()
+        for event in (continuation(OCI), DISPATCH):
+            self.assertEqual(self.reconcile(event=event), {"promoted": True})
             identity = self.promote.call_args.args[2].identity
             self.assertEqual(identity["native_run"]["run_attempt"], 3)
             self.assertEqual(identity["container"]["native_run"]["artifact_id"], self.files[15][0]["id"])
@@ -164,7 +172,8 @@ class Recovery(unittest.TestCase):
     def test_exact_push_and_standalone_contracts(self):
         self.signed_inputs()
         self.runs = [NATIVE | {"display_title": "Native distribution"}]
-        self.assertIsNone(self.reconcile(self.runs[0]))
+        with self.assertRaises(artifacts.ReleaseError):
+            self.reconcile(self.runs[0])
         for event in ("push", "workflow_dispatch"):
             exact = OCI | {"event": event, "display_title": "Container distribution"}
             self.runs = [NATIVE, exact]
@@ -207,11 +216,37 @@ class Recovery(unittest.TestCase):
         self.assertEqual(self.reconcile()["build"], "native")
         self.runs = [NATIVE | {"run_attempt": 4}]
         with self.assertRaisesRegex(artifacts.ReleaseError, "superseded"):
-            self.reconcile(NATIVE)
+            self.reconcile(event=continuation(NATIVE))
         self.runs = [OCI | {"event": "push"}]
         with self.assertRaisesRegex(artifacts.ReleaseError, "completion differs"):
             self.reconcile(OCI)
         self.fetch.assert_not_called()
+
+    def test_continuation_requires_a_complete_matching_signed_build_identity(self):
+        for run in (NATIVE, OCI):
+            event = continuation(run)
+            self.runs = [run]
+            for change in ({"distribution": ""}, {"distribution": "other"},
+                           {"distribution_run": ""}, {"distribution_run": "-1"},
+                           {"distribution_attempt": ""}, {"distribution_attempt": "0"}):
+                with self.subTest(change=change), self.assertRaises(artifacts.ReleaseError):
+                    self.reconcile(event=event | {"inputs": event["inputs"] | change})
+            for change in ({"display_title": "Standalone"}, {"status": "in_progress"},
+                           {"head_sha": NEW}, {"event": "push"}, {"conclusion": "failure"},
+                           {"head_repository": {"full_name": "fork/repo"}},
+                           {"path": ".github/workflows/other.yml"}, {"run_attempt": 7}):
+                self.runs = [run | change]
+                with self.subTest(change=change), self.assertRaises(artifacts.ReleaseError):
+                    self.reconcile(event=event)
+        self.fetch.assert_not_called()
+        self.promote.assert_not_called()
+
+    def test_missing_artifacts_on_continuation_never_redispatch_the_same_build(self):
+        for run in (NATIVE, OCI):
+            self.runs = [run]
+            with self.subTest(run=run["id"]), self.assertRaises(artifacts.ArtifactUnavailable):
+                self.reconcile(event=continuation(run))
+        self.promote.assert_not_called()
 
     def test_only_absence_and_expiry_allow_fallback(self):
         self.signed_inputs()
@@ -224,7 +259,7 @@ class Recovery(unittest.TestCase):
         self.files[15].pop()
         self.assertEqual(self.reconcile()["build"], "native")
         with self.assertRaises(artifacts.ArtifactUnavailable):
-            self.reconcile(NATIVE)
+            self.reconcile(event=continuation(NATIVE))
         self.files[15].append(self.files[15][0])
         with self.assertRaisesRegex(artifacts.ReleaseError, "duplicate"):
             self.reconcile()
@@ -329,9 +364,37 @@ class WorkflowContracts(unittest.TestCase):
                     expected += " -f native_run=15 -f native_attempt=3 -f native_artifact=100 -f native_digest=sha256:" + "d" * 64
                 self.assertEqual(response.stdout.strip(), expected)
 
+    def test_continuation_dispatches_only_for_current_protected_tip(self):
+        workflow = (WORKFLOWS / "continue-main-image.yml").read_text()
+        for gate in ("github.ref_protected", "github.ref == 'refs/heads/main'",
+                     "github.repository == 'enthouan/komodo-mcp'", "github.workflow_ref ==",
+                     "github.event.inputs.recovery_revision == github.sha",
+                     "vars.PUBLISH_MAIN_IMAGES == 'true'", "actions: write"):
+            self.assertIn(gate, workflow)
+        for forbidden in ("checkout@", "id-token:", "packages:", "secrets."):
+            self.assertNotIn(forbidden, workflow)
+        script = textwrap.dedent(workflow.split("run: |\n")[1])
+        stub = 'gh() { if [[ "$1" == api ]]; then echo "$TIP"; else echo "$@"; fi; }\n'
+        for stage in (recovery.NATIVE, recovery.CONTAINER):
+            for tip in (SHA, NEW, ""):
+                env = {"GITHUB_REPOSITORY": REPO, "GITHUB_SHA": SHA, "TIP": tip,
+                       "DISTRIBUTION": stage, "GITHUB_RUN_ID": "15", "GITHUB_RUN_ATTEMPT": "3"}
+                result = subprocess.run(["bash", "-ec", stub + script], env=env, capture_output=True, text=True)
+                if tip != SHA:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertNotIn("workflow run", result.stdout)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.strip(), f"workflow run main-image.yml --repo {REPO} --ref main "
+                                     f"-f revision={SHA} -f distribution={stage} "
+                                     "-f distribution_run=15 -f distribution_attempt=3")
+
     def test_recovery_steps_gate_both_builds_and_preserve_exact_inputs(self):
         workflow = (WORKFLOWS / "main-image.yml").read_text()
-        self.assertIn("workflows: [Native distribution, Container distribution]", workflow)
+        self.assertIn("workflows: [Container distribution]", workflow)
+        self.assertIn("github.event.workflow_run.display_title != format('Recover main image {0}'", workflow)
+        for name in ("distribution", "distribution_run", "distribution_attempt"):
+            self.assertIn(f"\n      {name}:\n", workflow)
         self.assertIn("types: [completed]", workflow)
         self.assertIn("group: main-image-${{ github.sha }}", workflow)
         self.assertNotIn("schedule:", workflow)
@@ -345,9 +408,17 @@ class WorkflowContracts(unittest.TestCase):
             first = "dtolnay/rust-toolchain" if stage == "native" else "python3 scripts/container_native.py"
             self.assertLess(guard, text.index(first))
             self.assertIn("uses: ./.github/actions/sign-distribution", text)
-            if stage == "native":
-                self.assertIn("format('main-image-{0}', github.sha)", text)
-            else:
+            self.assertIn("format('main-image-{0}', github.sha)", text)
+            self.assertIn("queue: max", text)
+            jobs, callback = text.split("\n  continue-publication:\n")
+            self.assertNotIn("actions: write", jobs)
+            self.assertIn("needs: attest", callback)
+            self.assertIn("github.event_name == 'workflow_dispatch' && inputs.recovery_revision == github.sha", callback)
+            self.assertIn("uses: ./.github/workflows/continue-main-image.yml", callback)
+            self.assertIn(f"distribution: {path}", callback)
+            self.assertIn("actions: write", callback)
+            self.assertNotIn("id-token:", callback)
+            if stage == "container":
                 self.assertIn('--native-run "$NATIVE_RUN" --native-attempt "$NATIVE_ATTEMPT"', text)
 
     def test_recovery_matrix_is_main_only_and_release_selection_rejects_it(self):

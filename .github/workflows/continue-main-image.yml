@@ -1,0 +1,43 @@
+name: Continue main image publication
+
+on:
+  workflow_call:
+    inputs:
+      distribution:
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  dispatch:
+    if: >-
+      vars.PUBLISH_MAIN_IMAGES == 'true' &&
+      github.repository == 'enthouan/komodo-mcp' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.recovery_revision == github.sha &&
+      (inputs.distribution == 'native-distribution' || inputs.distribution == 'container-distribution') &&
+      github.workflow_ref == format('enthouan/komodo-mcp/.github/workflows/{0}.yml@refs/heads/main', inputs.distribution)
+    permissions:
+      actions: write
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # The caller holds the publisher's per-revision lock until it finishes.
+      # Dispatch without waiting or sharing signing or registry credentials.
+      - name: Continue with this signed distribution attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISTRIBUTION: ${{ inputs.distribution }}
+        run: |
+          set -euo pipefail
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq 'select(.protected) | .commit.sha')
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            echo "::error::The recovery revision is no longer the protected main tip."
+            exit 1
+          fi
+          gh workflow run main-image.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f revision="$GITHUB_SHA" -f distribution="$DISTRIBUTION" \
+            -f distribution_run="$GITHUB_RUN_ID" -f distribution_attempt="$GITHUB_RUN_ATTEMPT"
