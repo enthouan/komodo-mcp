@@ -2,7 +2,14 @@ import { mkdir } from "node:fs/promises";
 import { expect, gotoLoaded, test } from "./browser/support.js";
 
 /** Optional design-review capture (`pnpm website:visual`); not part of the PR gate. */
-const ROUTES = { home: "/", clients: "/getting-started/clients/", guide: "/docs/diagnostics/" } as const;
+const ROUTES = {
+  home: "/",
+  clients: "/getting-started/clients/",
+  guide: "/docs/diagnostics/",
+  compatibility: "/getting-started/compatibility/",
+  catalog: "/reference/tools/?q=ignore_services&category=stack#built-in-tools",
+  startup: "/reference/configuration/#startup-diagnostics-and-hidden-tools",
+} as const;
 const VIEWPORTS = {
   desktop: { width: 1440, height: 900 },
   tablet: { width: 820, height: 1180 },
@@ -21,7 +28,7 @@ for (const [name, route] of Object.entries(ROUTES)) {
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
         await page.screenshot({
           path: new URL(`${name}-${viewportName}-${theme}.png`, output).pathname,
-          fullPage: name !== "guide",
+          fullPage: name !== "guide" && name !== "startup",
         });
       });
     }

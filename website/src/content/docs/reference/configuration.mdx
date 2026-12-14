@@ -55,9 +55,13 @@ Each must be exactly `true` or `false`. Unset means `false`. An empty, misspelle
   </tbody>
 </table>
 
+## Startup diagnostics and hidden tools
+
+<RepositorySection id="source-startup-diagnostics" />
+
 ## Logging
 
-`RUST_LOG` filters diagnostics on stderr; the default level is `info`. For example, `RUST_LOG=komodo_mcp=debug,rmcp=warn`. Credential values are redacted at every level.
+`RUST_LOG` filters tracing on stderr and defaults to `info`. Startup records are independent of this filter. For example, `RUST_LOG=komodo_mcp=debug,rmcp=warn`. Credential values are redacted at every level.
 
 ## Fixed limits
 

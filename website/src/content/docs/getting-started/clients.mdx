@@ -7,7 +7,7 @@ import { Code } from '@astrojs/starlight/components';
 import { PORTABLE_HTTP_CONFIG } from '../../../data/clients.js';
 import ClientSetup from '../../../components/ClientSetup.astro';
 
-Choose [Docker stdio](#docker-stdio) for a client that can launch Docker. For a running Compose service, use [Streamable HTTP](#streamable-http). The [compatibility table](/getting-started/compatibility/) records the available connection and read evidence.
+Choose [Docker stdio](#docker-stdio) for a client that can launch Docker. For a running Compose service, use [Streamable HTTP](#streamable-http). Check the [client requirements](/getting-started/compatibility/#mcp-clients) before choosing a recipe.
 
 <span id="client-recipes" aria-hidden="true"></span>
 <span id="native-stdio" class="legacy-anchor" aria-hidden="true"></span>
@@ -69,11 +69,11 @@ Once connected, [verify discovery and your first read](/getting-started/#verify-
 
 ## Other clients and MCP Inspector
 
-For another local client, set the command to `docker` and pass the [Docker stdio arguments](/getting-started/#docker-stdio) as separate strings. For a scripted check without a model, the [interactive stdio walkthrough](/docs/mock-stdio/) generates a verified MCP Inspector 2.14.0 configuration against a synthetic mock Core and lists stacks from the CLI.
+For another local client, set the command to `docker` and pass the [Docker stdio arguments](/getting-started/#docker-stdio) as separate strings. For a scripted check without a model, the [interactive stdio walkthrough](/docs/mock-stdio/) generates an MCP Inspector 2.14.0 configuration against a synthetic mock Core and lists stacks from the CLI.
 
 ## If the server does not connect
 
 - **The client cannot start it:** check that Docker is running, the client can find the Docker CLI, the environment file path is absolute and the image is available to this Docker engine.
-- **It starts, then closes during initialization:** the startup `GetVersion` probe failed. Read the server's stderr for `configuration`, `authentication`, `unreachable`, or `timeout` and follow [Troubleshooting](/guides/troubleshooting/).
+- **It starts, then closes during initialization:** read stderr. A [`configuration_error`](/reference/configuration/#startup-diagnostics-and-hidden-tools) identifies the setting to fix before Core is contacted. For `GetVersion` failures, check [Core credentials and reachability](/guides/troubleshooting/#core-authentication-and-permissions).
 - **It connects but tools are missing:** inspect the server’s [tool selection](/reference/configuration/#select-individual-tools) and local grants, restart it after changes, and run `tools/list` again.
 - **`list_stacks` returns an empty list.** Try `page: 0` with the same `page_size`. If the first page is empty and you expected a Stack, check the account’s Read access to it in Core.

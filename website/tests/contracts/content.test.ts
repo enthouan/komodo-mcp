@@ -18,8 +18,11 @@ import {
 } from "../../src/data/project.js";
 import { REPOSITORY_SECTIONS } from "../../src/data/repository-sections.js";
 import { extractSection, rewriteRepositoryLinks } from "../../src/loaders/repository-markdown.js";
+import { standaloneSchema } from "../../src/data/tool-catalog.js";
+import summaries from "../../src/data/tool-results.json";
+import { effectsFor, resultFor } from "../../src/data/tool-summary.js";
 import { PUBLIC_ROUTES, TOOL_CATALOG } from "../support/site.js";
-import { anchorHrefs, normalizedVisibleText, readRoute, repositoryRoot } from "./html.js";
+import { anchorHrefs, elements, normalizedVisibleText, readRoute, repositoryRoot, textContent } from "./html.js";
 
 const repo = (path: string) => readFile(new URL(path, `file://${repositoryRoot}`), "utf8");
 
@@ -46,7 +49,80 @@ it("classifies each registered tool once and preserves its declared behavior", (
   expect(CATALOG_ENTRIES.find(({ name }) => name === "fleet_health")?.category).toBe("fleet");
 });
 
+it("checks result fields, including nested observations and the terminal result exception", () => {
+  expect(Object.keys(TOOL_CATALOG.tools).filter((name) =>
+    TOOL_CATALOG.tools[name]!.outputSource === "resultType",
+  )).toEqual(["execute_terminal"]);
+  for (const { text, fields } of [...Object.values(summaries.results), ...Object.values(summaries.previews)]) {
+    expect(text.trim()).not.toBe("");
+    expect(fields.length).toBeGreaterThan(0);
+    expect(CATALOG_ENTRIES.some(({ result }) => result.startsWith(text)), text).toBe(true);
+  }
+  const entry = (name: string) => CATALOG_ENTRIES.find((tool) => tool.name === name)!;
+  expect(entry("list_stacks").result).toContain("service counts");
+  expect(entry("list_containers").result).toContain("Container identities");
+  expect(entry("get_container").result).toContain("restart count");
+  expect(entry("execute_terminal").result).toContain("cleanup");
+  expect(entry("preview_stack_create").result).toContain("preview ID");
+  expect(entry("apply_stack_create").result).toContain("save outcome");
+
+  const tool = TOOL_CATALOG.tools.get_container!;
+  const output = structuredClone(standaloneSchema(TOOL_CATALOG, tool.outputSchema));
+  const definitions = output.$defs as Record<string, { properties: Record<string, unknown> }>;
+  delete definitions.ContainerDetail!.properties.restart_count;
+  expect(() => resultFor("get_container", tool, output)).toThrow(/stale result summary/);
+});
+
+it("distinguishes repeat reads, private reviews, single-use changes and new operations", () => {
+  const effects = (name: string) => effectsFor(name, TOOL_CATALOG.tools[name]!);
+  expect(effects("list_stacks").repeat).toContain("without changing Core");
+  for (const name of ["preview_resource_delete", "preview_tag_delete", "review_resource_sync_pending"]) {
+    expect(effects(name)).toMatchObject({ behavior: "read", repeat: expect.stringContaining("new private review") });
+  }
+  expect(effects("apply_tag_create")).toMatchObject({ behavior: "write", repeat: expect.stringContaining("once") });
+  expect(effects("apply_tag_delete").behavior).toBe("destructive");
+  expect(effects("test_alerter").repeat).toContain("second notification");
+  expect(effects("execute_terminal").repeat).toContain("fresh session");
+  expect(effects("deploy_stack").repeat).toContain("another operation");
+  const tool = TOOL_CATALOG.tools.list_stacks!;
+  const annotations = { ...tool.annotations };
+  delete annotations.idempotentHint;
+  expect(() => effectsFor("list_stacks", { ...tool, annotations })).toThrow(/effect annotations/);
+});
+
 describe("configuration accuracy", () => {
+  it("shows one structured startup failure in each built example and links the fix", async () => {
+    const reference = "/reference/configuration/#startup-diagnostics-and-hidden-tools";
+    const examples = [
+      ["/docs/mock-stdio/", {
+        setting: "KOMODO_API_SECRET", reason: "missing", message: "is required; set this environment variable",
+      }],
+      ["/reference/configuration/", {
+        setting: "KOMODO_DISABLED_TOOLS", position: 2, reason: "blank",
+        message: "is blank. Supply an exact tool name or unset the variable",
+      }],
+    ] as const;
+    for (const [route, issue] of examples) {
+      const { document } = await readRoute(route);
+      const records = elements(document, (element) => element.tagName === "pre")
+        .map(textContent).filter((code) => code.includes('"configuration_error"'));
+      expect(records, route).toHaveLength(1);
+      expect(JSON.parse(records[0]!), route).toEqual({
+        timestamp: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/),
+        level: "error", event: "configuration_error", issues: [issue],
+      });
+    }
+    const mock = (await readRoute("/docs/mock-stdio/")).document;
+    expect(normalizedVisibleText(mock)).toContain("exits with status 1");
+    expect(normalizedVisibleText(mock)).toContain("Stdout stays empty");
+    expect(anchorHrefs(mock)).toContain(reference);
+    expect(anchorHrefs((await readRoute("/guides/troubleshooting/")).document)).toContain(reference);
+    const text = normalizedVisibleText((await readRoute("/reference/configuration/")).document);
+    for (const token of ["issues[].setting", "issues[].reason", "one-based", "missing", "invalid", "blank", "unknown"]) {
+      expect(text).toContain(token);
+    }
+  });
+
   it("documents exactly the variables in .env.example and src/config.rs", async () => {
     const example = await repo(".env.example");
     const config = await repo("src/config.rs");
@@ -82,6 +158,20 @@ describe("configuration accuracy", () => {
 });
 
 describe("installation and client accuracy", () => {
+  it("keeps transport requirements and setup without publishing app verification statuses", async () => {
+    const routes = ["/", "/getting-started/clients/", "/getting-started/compatibility/", "/docs/stable-support/", "/docs/v0-9-0-compatibility/"];
+    for (const route of routes) {
+      const { document } = await readRoute(route);
+      expect(normalizedVisibleText(document), route).not.toMatch(
+        /configuration syntax reviewed|recipe reviewed|connection and discovery.*read evidence|client evidence table|discovery unverified/i,
+      );
+    }
+    const requirements = (await readRoute("/getting-started/compatibility/")).document;
+    expect(anchorHrefs(requirements)).toContain("/getting-started/clients/#docker-stdio");
+    expect(anchorHrefs(requirements)).toContain("/getting-started/clients/#streamable-http");
+    expect(normalizedVisibleText(requirements)).toContain("Authorization: Bearer");
+  });
+
   it("gives both transports the same verified image and version-matched Compose file", async () => {
     const guide = await readRoute("/getting-started/");
     const text = normalizedVisibleText(guide.document);
@@ -149,7 +239,7 @@ describe("installation and client accuracy", () => {
     expect(STARTER_ENV_FILE.split("\n")).toContain("KOMODO_ENABLED_TOOLS=list_stacks,get_stack,stack_diagnose");
     for (const { name } of CAPABILITY_VARIABLES) expect(STARTER_ENV_FILE.split("\n")).toContain(`${name}=false`);
     expect(CLIENT_SETUPS.map(({ key }) => key)).toEqual(["codex", "claude-code", "claude-desktop", "vscode", "opencode"]);
-    for (const { key, code, reviewed } of CLIENT_SETUPS) {
+    for (const { key, code } of CLIENT_SETUPS) {
       if (key === "codex") {
         expect(parseToml(code)).toMatchObject({ mcp_servers: { komodo: { command: "docker", args: expectedArgs } } });
       } else if (key === "opencode") {
@@ -158,7 +248,6 @@ describe("installation and client accuracy", () => {
         expect(JSON.parse(code).mcpServers.komodo).toMatchObject({ command: "docker", args: expectedArgs });
       }
       expect(code, key).not.toMatch(/KOMODO_API_(?:KEY|SECRET)|KOMODO_HTTP_TOKENS/);
-      expect(reviewed).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     }
   });
 

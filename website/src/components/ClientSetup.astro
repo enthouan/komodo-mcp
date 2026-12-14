@@ -14,11 +14,6 @@ import VerifySetup from "./VerifySetup.astro";
             <strong>Where to configure it:</strong> {client.configLocation}
           </p>
           <Code code={client.code} lang={client.language} meta={`title="${client.configTitle}"`} />
-          <p class="client-review-status">
-            <strong>Evidence:</strong> configuration syntax reviewed against the client documentation on{" "}
-            <time datetime={client.reviewed}>{client.reviewed}</time>. See{" "}
-            <a href="/getting-started/compatibility/">compatibility</a> for connection evidence.
-          </p>
           <Aside type="caution" title="Protect the Core credentials">
             <p>{client.secretNote}</p>
           </Aside>

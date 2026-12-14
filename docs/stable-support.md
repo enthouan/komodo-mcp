@@ -4,13 +4,12 @@ Choose the row that matches the machine running Komodo MCP, its connection to th
 
 ## Platforms, transports and clients
 
-Use the pinned Linux image for both Docker stdio and authenticated Streamable HTTP. It contains `linux/amd64` and `linux/arm64` variants. A desktop client needs access to a Docker engine running Linux containers.
+Use the pinned Linux image for both Docker stdio and authenticated Streamable HTTP. It contains `linux/amd64` and `linux/arm64` variants. A stdio client must launch Docker with access to a Linux engine. An HTTP client must reach the service and send a bearer token. See [client requirements](https://komodo-mcp.com/getting-started/compatibility/#mcp-clients) and [setup recipes](https://komodo-mcp.com/getting-started/clients/).
 
 | Package and transport | Evidence |
 | --- | --- |
 | Docker stdio | On native Linux amd64 and arm64, the client initialized, discovered the three selected tools and read a Stack visible to its scoped Core 2.3.2 account. Closing stdin ended the session and removed the container. [Image runtime checks](https://github.com/enthouan/komodo-mcp/actions/runs/46813861269/attempts/1) |
 | Compose over authenticated Streamable HTTP | The same image passed the Compose health check, rejected missing and incorrect bearers, and returned the expected Stack over authenticated HTTP on both native architectures. The separate Core and Periphery study covers permissions, preview/apply and interrupted deployment recovery. [Runtime checks](https://github.com/enthouan/komodo-mcp/actions/runs/46813861269/attempts/1) · [Workflow study](v0-9-0-compatibility.md) |
-| Named desktop and CLI clients | The Docker stdio configuration format is reviewed for Codex, Claude Code, Claude Desktop, VS Code and OpenCode. See the [client evidence table](https://komodo-mcp.com/getting-started/compatibility/) for each client's connection and first-read coverage. |
 
 The [v0.9 compatibility study](v0-9-0-compatibility.md) records additional tests of the directly launched Linux and macOS executables. Keep those results associated with the named executable, transport and client. [Published v0.9.0 package evidence](https://github.com/enthouan/komodo-mcp/issues/145#issuecomment-7176096008)
 

@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import type { Loader, LoaderContext } from "astro/loaders";
+import { CATALOG_BEHAVIORS, effectsFor, resultFor } from "../data/tool-summary.js";
 import { escapeHtml, summarizeInputs } from "../data/tool-inputs.js";
 import { OPERATOR_GUIDES, operatorGuideRoute } from "../data/operator-guides.js";
 import { type Catalog, type CatalogTool, standaloneSchema, toolPageId } from "../data/tool-catalog.js";
@@ -46,6 +47,8 @@ function renderTool(catalog: Catalog, name: string, tool: CatalogTool, guides: s
   const callGrants = updateGuide
     ? `Applying a nonempty patch also requires \`KOMODO_ALLOW_OPERATE=true\`, even when the supplied values match the saved configuration. [See the update permissions](${updateGuide}).`
     : "Additional local grants depend on the tool and its inputs.";
+  const { behavior, repeat } = effectsFor(name, tool);
+  const label = CATALOG_BEHAVIORS.find(({ id }) => id === behavior)!.label;
   const hints = Object.entries(tool.annotations)
     .filter(([key]) => key.endsWith("Hint"))
     .map(([key, value]) => `- \`${key}\` — \`${value}\``)
@@ -58,10 +61,10 @@ function renderTool(catalog: Catalog, name: string, tool: CatalogTool, guides: s
     "## Availability",
     `${discovery} Your server’s [tool selection](/reference/configuration/#select-individual-tools) also applies.`,
     `When you call the tool, the configured Core account needs permission for the requested operation. ${callGrants}`,
-    "## Effect annotations", hints,
+    "## Effect annotations", `**${label}.** ${repeat}`, hints,
     "## Inputs", "The registered schema gives field types, alternatives and declared bounds. The description and operator guides also cover checks applied at runtime.",
     summarizeInputs(input).html || "This tool takes no inputs.", schemaBlock(input, "Input"),
-    "## Output", outputNote, outputFields(output), schemaBlock(output, "Output"),
+    "## Output", resultFor(name, tool, output), outputNote, outputFields(output), schemaBlock(output, "Output"),
     ...(guides.length ? ["## Operator guides", guides.map((link) => `- ${link}`).join("\n")] : []),
     "[All built-in tools](/reference/tools/#built-in-tools)",
   ].join("\n\n");

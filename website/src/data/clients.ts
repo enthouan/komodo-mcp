@@ -19,7 +19,6 @@ export interface ClientSetup {
   docsLabel: string;
   docsUrl: string;
   /** Date the configuration syntax was last compared with the client's documentation. */
-  reviewed: string;
 }
 
 export const DOCKER_ENV_FILE_PLACEHOLDER = "/absolute/path/to/komodo.env";
@@ -87,7 +86,6 @@ export const PORTABLE_HTTP_CONFIG = `{
   }
 }`;
 
-const REVIEWED = "2026-12-01";
 const PRIVATE_ENV_NOTE = "Keep komodo.env readable only by your user. The client configuration contains its absolute path and the pinned image reference.";
 
 export const CLIENT_SETUPS = [
@@ -107,7 +105,6 @@ args = ${JSON.stringify(DOCKER_STDIO_ARGS, null, 2)}`,
     secretNote: PRIVATE_ENV_NOTE,
     docsLabel: "Codex MCP documentation",
     docsUrl: "https://learn.chatgpt.com/docs/extend/mcp",
-    reviewed: REVIEWED,
   },
   {
     key: "claude-code",
@@ -123,7 +120,6 @@ args = ${JSON.stringify(DOCKER_STDIO_ARGS, null, 2)}`,
     secretNote: PRIVATE_ENV_NOTE,
     docsLabel: "Claude Code MCP documentation",
     docsUrl: "https://code.claude.com/docs/en/mcp",
-    reviewed: REVIEWED,
   },
   {
     key: "claude-desktop",
@@ -139,7 +135,6 @@ args = ${JSON.stringify(DOCKER_STDIO_ARGS, null, 2)}`,
     secretNote: PRIVATE_ENV_NOTE,
     docsLabel: "MCP local-server guide",
     docsUrl: "https://modelcontextprotocol.io/docs/develop/connect-local-servers",
-    reviewed: REVIEWED,
   },
   {
     key: "vscode",
@@ -155,7 +150,6 @@ args = ${JSON.stringify(DOCKER_STDIO_ARGS, null, 2)}`,
     secretNote: PRIVATE_ENV_NOTE,
     docsLabel: "VS Code MCP configuration reference",
     docsUrl: "https://code.visualstudio.com/docs/agents/reference/mcp-configuration",
-    reviewed: REVIEWED,
   },
   {
     key: "opencode",
@@ -174,6 +168,5 @@ args = ${JSON.stringify(DOCKER_STDIO_ARGS, null, 2)}`,
     secretNote: PRIVATE_ENV_NOTE,
     docsLabel: "OpenCode MCP server documentation",
     docsUrl: "https://opencode.ai/docs/mcp-servers/",
-    reviewed: REVIEWED,
   },
 ] as const satisfies readonly ClientSetup[];

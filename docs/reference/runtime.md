@@ -81,6 +81,10 @@ every caller of the instance. Discovery and direct calls use the same selection.
 
 ## Startup diagnostics and hidden tools
 
+These startup records describe builds from current source. The example
+`version` is the crate version in that checkout. The published v0.9.0 artifact
+uses plain text for configuration failures.
+
 After validating configuration, checking Core and setting up the transport,
 the server writes one JSON line with `event: "server_ready"` to stderr before
 handling MCP requests. The HTTP process emits one record for all bearers and
@@ -101,7 +105,7 @@ reports `warn`, as in this HTTP example.
 {"timestamp":"2026-12-07T12:00:00+00:00","level":"warn","event":"server_ready","server":"komodo-mcp","version":"0.9.0","transport":"http","tool_count":0,"tools":[]}
 ```
 
-Invalid settings make the process exit nonzero before it contacts Core. The
+Invalid settings make the process exit with status 1 before it contacts Core. The
 first validation failure produces one `configuration_error` JSON line on stderr
 with a UTC RFC 3339 timestamp and an `issues` array containing one item.
 
@@ -112,7 +116,9 @@ with a UTC RFC 3339 timestamp and an `issues` array containing one item.
 Collectors can use `issues[].setting` for the public setting name and
 `issues[].reason` for the stable code. `issues[].position` is a one-based integer
 for a specific comma-separated entry and is omitted for a whole-setting error.
-Optional human guidance is in `issues[].message`.
+Optional human guidance is in `issues[].message`. In the example, fix the
+second entry in `KOMODO_DISABLED_TOOLS` and restart. For a missing credential,
+try the [offline example](../mock-stdio.md#troubleshooting).
 
 | Code | Meaning |
 | --- | --- |

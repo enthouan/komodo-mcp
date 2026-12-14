@@ -17,6 +17,7 @@ export const REPOSITORY_SECTIONS = [
   { id: "source-build-and-launch", file: "docs/reference/building.md", heading: "Build and launch", route: "/getting-started/stdio/", stopAtSubheading: true },
   { id: "source-streamable-http", file: "docs/reference/runtime.md", heading: "Authenticated Streamable HTTP", route: "/reference/configuration/" },
   { id: "source-tool-selection", file: "docs/reference/runtime.md", heading: "Select individual tools", route: "/reference/configuration/" },
+  { id: "source-startup-diagnostics", file: "docs/reference/runtime.md", heading: "Startup diagnostics and hidden tools", route: "/reference/configuration/" },
   { id: "source-local-capabilities", file: "docs/reference/runtime.md", heading: "Local capabilities and Core permissions", route: "/reference/configuration/" },
   { id: "source-inventory-tools", file: "docs/reference/tools.md", heading: "Inventory tools", route: "/reference/tool-contracts/" },
   { id: "source-workload-operations", file: "docs/reference/tools.md", heading: "Workload operations", route: "/reference/tool-contracts/" },

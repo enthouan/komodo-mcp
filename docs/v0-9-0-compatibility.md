@@ -44,7 +44,9 @@ Each distribution job used MCP 2025-11-25 with a synthetic Core 2.3.2 and no Per
 
 The comparison pinned Kalaghni's Rust server 0.1.0 to `2efbe2232d98ac0c7eec90135fd683b5b39c1cca` and MP-Tool's TypeScript server 1.5.0 to `489f7e04b16019480f84e1d2fff8b872b880e335`. On this host the candidate's warm 31-Stack fixture inventory p50/p95 was 178.16/206.04 ms. The Rust reference measured 4.28/6.02 ms and TypeScript 20.69/24.95 ms. All three agreed with the fixture inventory and with the separate seven-Stack live oracle. The study covers stdio on this Intel Mac. [Method, limits and per-participant results](../benchmarks/results/README.md)
 
-## Earlier releases and client setup evidence
+<span id="earlier-releases-and-client-setup-evidence"></span>
+
+## Earlier releases and protocol fixtures
 
 | Build and package | Client and version | Core / Periphery | Transport | Configuration or installation | Initialization and discovery | Fixture call | Live call and limits |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -53,10 +55,7 @@ The comparison pinned Kalaghni's Rust server 0.1.0 to `2efbe2232d98ac0c7eec90135
 | v0.8.0 native archives, Intel and Apple silicon on macOS 15, amd64 and arm64 musl on Ubuntu 24.04 | stacks-on-server 1, official rmcp 3.11.0 release-version probe, protocol 2025-11-25 | 2.3.2 fixture / absent | stdio | All four offline builds and extracted binaries checked | Passed in probe | Inventory oracle, three pages and three matching Stacks | This run used a fixture. [Workflow](https://github.com/enthouan/komodo-mcp/actions/runs/45454781279) |
 | v0.8.0 linux/amd64 and linux/arm64 OCI on native Ubuntu 24.04 | container-fixture 1, protocol 2025-11-25 | 2.3.2 fixture / absent | Authenticated Streamable HTTP | Same tested index consumed by native Compose runners | Passed | list_stacks on controlled data | This run used a fixture. [Workflow](https://github.com/enthouan/komodo-mcp/actions/runs/45454781310) |
 | Repository walkthrough, local compiled executable, host unrecorded | MCP Inspector CLI 2.14.0 | 2.3.2 fixture / absent | stdio | Generated configuration | Passed | get_server and list_stacks | Running Core untested in this walkthrough. [Instructions](mock-stdio.md) |
-| Configuration recipe, local executable | Claude Code 2.1.228 | No services exercised | stdio | Project configuration parsed and displayed | Session unapproved, discovery unverified | Untested | Untested. [Client evidence](https://komodo-mcp.com/getting-started/compatibility/) |
-| Configuration recipe, local executable | Codex CLI 0.151.0 | No services exercised | stdio | Syntax reviewed | Model turn could not start, discovery unverified | Untested | Untested. [Client evidence](https://komodo-mcp.com/getting-started/compatibility/) |
-| Configuration recipes, local executable | Claude Desktop, VS Code and OpenCode, installed versions unrecorded | No services exercised | stdio | Reviewed documented syntax | Untested | Untested | Untested. [Client recipes](https://komodo-mcp.com/getting-started/clients/) |
 
 The v0.8.0 public acceptance summary links the published artifacts and outcomes. The retained successful native and Compose reports record both running service versions. Their SHA-256 values are `e0f70759152b36d8b6457604cd38a66f26e3a5cefff8053655e369d27d5f6b55` (native) and `9b662ecfffc3dee1cf067a614591f7697d142c359f96aee6de8c0a17b05100cc` (Compose). Both adapters used the same release-rehearsal initialize message. [Published acceptance](https://github.com/enthouan/komodo-mcp/issues/45#issuecomment-7145094532)
 
-Linux arm64 native and OCI packages and the Apple silicon macOS native package passed their distribution fixtures. Live Core calls on all three arm64 packages remain untested. Other Core/Periphery version combinations, desktop clients over HTTP, Windows packages, and platforms outside the native/OCI target lists are also untested for this candidate. Performance evidence is specific to the measured workload, process and host.
+Linux arm64 native and OCI packages and the Apple silicon macOS native package passed their distribution fixtures. Live Core calls on all three arm64 packages remain untested. Other Core/Periphery version combinations, Windows packages, and platforms outside the native/OCI target lists are also untested for this candidate. Performance evidence is specific to the measured workload, process and host.

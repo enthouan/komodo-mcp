@@ -2,8 +2,8 @@
 
 ## Version evidence
 
-The [v0.9.0 compatibility matrix](../v0-9-0-compatibility.md) identifies the
-package, client, transport and service versions for each workflow. Compare the
+The [v0.9.0 package and protocol study](../v0-9-0-compatibility.md) identifies the
+package, protocol, transport and service versions for each workflow. Compare the
 MCP tools and their grants with the [Komodo API](../v0-9-0-api-coverage.md)
 and the [official `km` CLI](../v0-9-0-cli-coverage.md).
 

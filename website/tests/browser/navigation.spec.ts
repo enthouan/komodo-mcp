@@ -59,20 +59,31 @@ test("homepage moves from the first read through client setup and workflows to t
   for (const { key, label } of CLIENT_SETUPS) {
     await expect(picker.getByRole("link", { name: label, exact: true })).toHaveAttribute("href", `/getting-started/clients/#${key}`);
   }
-  await expect(picker.getByRole("link", { name: "All compatibility evidence" })).toHaveAttribute("href", "/getting-started/compatibility/");
+  await expect(picker.getByRole("link", { name: "Client requirements" })).toHaveAttribute("href", "/getting-started/compatibility/");
 });
 
 test("desktop sidebar exposes every primary destination", async ({ page }) => {
   await gotoLoaded(page, "/getting-started/");
   const sidebar = page.locator("#starlight__sidebar");
   for (const [label, href] of PRIMARY_NAVIGATION) {
-    await expect(sidebar.locator(`a[href="${href}"]`).first(), label).toHaveText(label);
+    const link = sidebar.locator(`a[href="${href}"]`);
+    await expect(link, label).toHaveText(label);
+    await expect(link, label).toBeVisible();
   }
   await expect(sidebar.locator('a[aria-current="page"]')).toHaveText("Install and run");
 });
 
+test("a missing tool returns an actual 404 with a way home", async ({ page }) => {
+  const response = await page.goto("/reference/tools/no_such_komodo_tool/");
+  expect(response?.status()).toBe(404);
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
+  await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
+  await page.locator('a[href="/"]:visible').first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName(HERO_TITLE);
+});
+
 for (const viewport of RESPONSIVE_VIEWPORTS) {
-  for (const route of ["/", "/getting-started/clients/", "/docs/diagnostics/", "/reference/configuration/"]) {
+  for (const route of ["/", "/getting-started/clients/", "/docs/diagnostics/", "/reference/configuration/", "/reference/tools/"]) {
     test(`${route} reflows without page overflow at ${viewport.name}`, async ({ page }) => {
       await page.setViewportSize(viewport);
       await gotoLoaded(page, route);

@@ -4,6 +4,7 @@ import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import { OPERATOR_GUIDE_GROUPS } from "./src/data/operator-guides.js";
 import { CANONICAL_WEBSITE_URL, checkPagesPublication } from "./src/data/publication.js";
+import { PRIMARY_GROUPS, PRIMARY_ROUTES } from "./src/data/routes.js";
 import { REPOSITORY_URL } from "./src/data/repository.js";
 
 checkPagesPublication(process.env);
@@ -38,13 +39,17 @@ function makeScrollableTablesKeyboardAccessible() {
   };
 }
 
-const operatorGuideSidebar = OPERATOR_GUIDE_GROUPS.filter(({ label }) => label !== "Project" && label !== "Support and upgrades").map(
-  ({ label, guides }) => ({
+const primarySlugs = new Set(PRIMARY_ROUTES.map(({ slug }) => slug));
+const operatorGuideSidebar = OPERATOR_GUIDE_GROUPS
+  .filter(({ label }) => label !== "Project")
+  .map(({ label, guides }) => ({
     label,
     collapsed: true,
-    items: guides.map(({ slug, label: guideLabel }) => ({ slug: `docs/${slug}`, label: guideLabel })),
-  }),
-);
+    items: guides
+      .map(({ slug, label }) => ({ slug: `docs/${slug}`, label }))
+      .filter(({ slug }) => !primarySlugs.has(slug)),
+  }))
+  .filter(({ items }) => items.length > 0);
 
 export default defineConfig({
   output: "static",
@@ -89,44 +94,12 @@ export default defineConfig({
           href: REPOSITORY_URL,
         },
       ],
-      sidebar: [
-        {
-          label: "Get started",
-          items: [
-            { slug: "getting-started", label: "Install and run" },
-            { slug: "getting-started/komodo-credentials", label: "Komodo Core credentials" },
-            { slug: "getting-started/clients", label: "Set up your MCP client" },
-            { slug: "getting-started/compatibility", label: "Compatibility" },
-            { slug: "docs/stable-support", label: "Stable support policy" },
-            { slug: "docs/upgrade-v1", label: "Change or restore an image pin" },
-            { slug: "docs/migrate-native", label: "Move a native client to Docker" },
-          ],
-        },
-        {
-          label: "Guides",
-          items: [
-            { slug: "guides/how-it-works", label: "How it works" },
-            { slug: "guides/workflows", label: "Workflows" },
-            { slug: "guides/security", label: "Security & Data" },
-            { slug: "guides/operations", label: "Operations" },
-            { slug: "guides/troubleshooting", label: "Troubleshooting" },
-            { slug: "guides/faq", label: "FAQ" },
-            { label: "Operator guides", collapsed: true, items: operatorGuideSidebar },
-          ],
-        },
-        {
-          label: "Reference",
-          items: [
-            { slug: "reference", label: "Overview" },
-            { slug: "reference/configuration", label: "Configuration" },
-            { slug: "reference/tools", label: "Tool catalog" },
-            { slug: "getting-started/stdio", label: "Build from source" },
-            { slug: "reference/contributing", label: "Contributing" },
-            { slug: "reference/reporting-issues", label: "Reporting issues and support" },
-            { slug: "docs/maintenance", label: "Repository maintenance" },
-          ],
-        },
-      ],
+      sidebar: PRIMARY_GROUPS.map(({ label, items, includeOperatorGuides }) => ({
+        label,
+        items: includeOperatorGuides
+          ? [...items, { label: "Operator guides", collapsed: true, items: operatorGuideSidebar }]
+          : items,
+      })),
       lastUpdated: true,
       pagination: true,
       pagefind: true,
