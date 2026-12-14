@@ -52,6 +52,25 @@ The getting-started guide lives in `src/content/docs/getting-started/index.mdx`.
   `cargo run --locked --example tool_catalog -- --write`. The generator reads the complete Rust
   registry offline. The Rust CI suite checks the committed catalog for drift.
 
+## Navigation and catalog checks
+
+- Add a primary page to `src/data/routes.ts`. Starlight and Playwright share the same slug and
+  label. Use `guide(slug)` there to promote a guide already in `src/data/operator-guides.ts`.
+  Keep versioned paths and linked heading IDs, including those used in release notes. If a page
+  must move, add a direct 301 in `public/_redirects` and keep old fragments on its destination.
+- The contract suite enumerates HTML under `dist/` independently. The home page, navigation,
+  operator guides and registered tools must match those files, the sitemap and `llms.txt`.
+  Only `404.html` is excluded from indexing. Add representative keyboard and mobile paths to
+  `tests/browser/` and keep the accessibility sample in `tests/support/site.ts`.
+- Run `cargo run --locked --example tool_catalog` to compare the catalog with the Rust registry.
+  Keep result summaries in `src/data/tool-results.json` with the fields that support each sentence.
+  The build checks them against the success definition, including nested observations and the
+  Rust result type for `execute_terminal`. Runtime hints determine the behavior filters.
+- After a startup change, run the [offline example](../docs/mock-stdio.md#troubleshooting) and
+  compare stderr with the built walkthrough and configuration reference. Use synthetic inputs
+  and check the exit status and empty stdout. Run `cargo test --locked --test config --test quickstart`
+  alongside `pnpm website:check`.
+
 ## Develop and check
 
 Install the Node 26 version in `.nvmrc` and the pnpm version in the root

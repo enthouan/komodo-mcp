@@ -74,7 +74,7 @@ Use list_stacks and do not change anything.
 
 ## Pick your MCP client
 
-Each recipe shows how to start the Komodo MCP image over stdio from your client. The [compatibility evidence](/getting-started/compatibility/) records which client configurations were reviewed and which connections and reads were tested.
+Start the image from your client over Docker stdio or connect to a running Compose service over authenticated HTTP.
 
 First time connecting? [Prepare a scoped Core account and API key](/getting-started/komodo-credentials/) before configuring your client.
 
@@ -82,7 +82,7 @@ First time connecting? [Prepare a scoped Core account and API key](/getting-star
   {CLIENT_SETUPS.map(({ key, label, icon, configTitle }) => (
     <LinkCard title={label} description={`Configure Docker stdio in ${configTitle}.`} href={`/getting-started/clients/#${key}`} data-client-icon={icon} />
   ))}
-  <LinkCard title="All compatibility evidence" description="See which client configurations were reviewed and which setups completed discovery and a read." href="/getting-started/compatibility/" data-client-icon="evidence" />
+  <LinkCard title="Client requirements" description="Choose a transport and check the MCP protocol, Core version and platform requirements." href="/getting-started/compatibility/" data-client-icon="requirements" />
 </CardGrid>
 
 Already running the Compose service? [Connect your client over HTTP](/getting-started/clients/#streamable-http). To start the service for the first time, follow the [Compose setup](/getting-started/#docker-compose).

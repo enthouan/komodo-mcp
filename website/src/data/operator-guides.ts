@@ -71,7 +71,7 @@ export const OPERATOR_GUIDE_GROUPS = [
   {
     label: "Support and upgrades",
     guides: [
-      { slug: "stable-support", label: "Stable support policy", description: "Check your platform, Core version, MCP client and transport against the tested stable contract." },
+      { slug: "stable-support", label: "Stable support policy", description: "Check platform, Core and transport requirements for the stable contract." },
       { slug: "upgrade-v1", label: "Change or restore an image pin", description: "Pin a Docker image, restart the service or client, and verify its identity and access." },
       { slug: "migrate-native", label: "Move a native client to Docker", description: "Switch a v0.8.0 or v0.9.0 executable to Docker stdio and keep a working rollback." },
     ],
@@ -79,7 +79,7 @@ export const OPERATOR_GUIDE_GROUPS = [
   {
     label: "Release evidence",
     guides: [
-      { slug: "v0-9-0-compatibility", label: "v0.9.0 client and service compatibility", description: "Find the package, client, transport and Core/Periphery versions used for each workflow." },
+      { slug: "v0-9-0-compatibility", label: "v0.9.0 package and service compatibility", description: "Find the package, protocol, transport and Core/Periphery versions used for each workflow." },
       { slug: "v0-9-0-api-coverage", label: "v0.9.0 Komodo API coverage", description: "Look up an upstream API family to find its MCP tools, required grants and coverage limits." },
       { slug: "v0-9-0-cli-coverage", label: "v0.9.0 Komodo CLI coverage", description: "Find the MCP equivalent of a km command and compare its inputs, output and scope." },
     ],

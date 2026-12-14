@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { CATALOG_CATEGORIES, CATALOG_ENTRIES } from "../../src/data/catalog-search.js";
 import { DISCLAIMER } from "../../src/data/publication.js";
@@ -35,12 +35,24 @@ import {
 
 it("publishes every registered tool with its grants, effect hints and complete schemas", async () => {
   const index = await readRoute("/reference/tools/");
-  const links = new Set(anchorHrefs(index.document));
-  for (const [name, tool] of Object.entries(TOOL_CATALOG.tools)) {
+  const cards = findByAttribute(index.document, "li", "data-tool-card");
+  const names = cards.map((card) => required(attribute(card, "data-tool-name"), "tool name"));
+  // Compare lists, not sets: a duplicate card must fail even when every tool is present.
+  expect([...names].sort()).toEqual(Object.keys(TOOL_CATALOG.tools).sort());
+  for (const { name, behavior, result, repeat } of CATALOG_ENTRIES) {
+    const tool = TOOL_CATALOG.tools[name]!;
     const route = `/${toolPageId(name)}/`;
-    expect(links.has(route), name).toBe(true);
+    const card = required(cards[names.indexOf(name)], name);
+    expect(anchorHrefs(card), name).toEqual([route]);
+    expect(attribute(card, "data-behavior"), name).toBe(behavior);
+    const purpose = tool.description.split(/(?<=[.!?])\s+/, 1)[0]!;
+    expect(purpose.trim(), name).not.toBe("");
+    expect(normalizedText(card), name).toContain(purpose);
+    expect(normalizedText(card), name).toContain(result);
     const { document } = await readRoute(route);
     const text = normalizedText(document);
+    expect(text, name).toContain(result);
+    expect(text, name).toContain(repeat);
     for (const grant of tool.grantSets.flat()) expect(text, name).toContain(grant);
     for (const [hint, value] of Object.entries(tool.annotations)) {
       if (hint.endsWith("Hint")) expect(text, name).toContain(`${hint} — ${value}`);
@@ -89,6 +101,13 @@ it("previews the actual category counts and tools on the homepage", async () => 
 });
 
 describe("production route contracts", () => {
+  it("covers every HTML file discovered in the build exactly once", async () => {
+    const files = await readdir(new URL("../../dist/", import.meta.url), { recursive: true });
+    const built = files.filter((file) => file.endsWith(".html"))
+      .map((file) => `/${file}`.replace(/\/index\.html$/, "/"));
+    expect(built.sort()).toEqual([...PUBLIC_ROUTES].sort());
+  });
+
   for (const route of PUBLIC_ROUTES) {
     it(`${route} is generated with the public shell and metadata`, async () => {
       const { document, source } = await readRoute(route);
@@ -170,8 +189,8 @@ describe("internal links and fragments", () => {
     const checked = new Set<string>();
     for (const route of PUBLIC_ROUTES) {
       for (const href of (await linksAndIds(route)).hrefs) {
-        if (/^(?:[a-z]+:|\/\/)/i.test(href)) continue;
-        const url = new URL(href, `${CANONICAL_WEBSITE_URL.replace(/\/$/, "")}${route}`);
+        const url = new URL(href, new URL(route, CANONICAL_WEBSITE_URL));
+        if (url.origin !== CANONICAL_WEBSITE_ORIGIN) continue;
         // Every repeated navigation link resolves to the same static target.
         const key = url.pathname + url.hash;
         if (checked.has(key)) continue;
@@ -194,6 +213,21 @@ describe("internal links and fragments", () => {
       }
     }
     expect(problems).toEqual([]);
+  });
+
+  it("retains bookmarks from published releases and earlier guide headings", async () => {
+    const bookmarks = {
+      "/getting-started/compatibility/": ["mcp-clients", "mcp-protocol", "komodo-core", "platforms"],
+      "/getting-started/clients/": ["client-recipes", "native-stdio", "docker-stdio", "streamable-http"],
+      "/docs/v0-9-0-compatibility/": ["earlier-releases-and-client-setup-evidence"],
+      "/docs/distribution/": ["historical-native-packages", "verify-and-install"],
+      "/reference/configuration/": ["select-individual-tools", "startup-diagnostics-and-hidden-tools"],
+      "/docs/mock-stdio/": ["troubleshooting"],
+    };
+    for (const [route, fragments] of Object.entries(bookmarks)) {
+      const { document } = await readRoute(route);
+      for (const fragment of fragments) expect(findById(document, fragment), route).toHaveLength(1);
+    }
   });
 
   it("links the maintainer's GitHub resources only inside the komodo-mcp repository", async () => {
@@ -259,21 +293,20 @@ describe("SEO and machine-readable publication output", () => {
     const sitemap = await readDist("sitemap-0.xml");
     const llms = await readDist("llms.txt");
 
-    expect(robots.trimEnd().split("\n").slice(0, 2)).toEqual(["User-agent: *", "Allow: /"]);
-    expect(robots).not.toMatch(/Disallow|noindex/i);
-    expect(robots).toContain(`Sitemap: ${CANONICAL_WEBSITE_URL}sitemap-index.xml`);
-    expect(sitemapIndex).toContain(`${CANONICAL_WEBSITE_URL}sitemap-0.xml`);
-
-    const locations = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => new URL(match[1] ?? ""));
-    for (const location of locations) expect(location.origin).toBe(CANONICAL_WEBSITE_ORIGIN);
-    expect(locations.map(({ pathname }) => pathname).sort()).toEqual([...DOCUMENT_ROUTES].sort());
+    expect(robots.trim().split("\n").filter(Boolean)).toEqual([
+      "User-agent: *", "Allow: /", `Sitemap: ${CANONICAL_WEBSITE_URL}sitemap-index.xml`,
+    ]);
+    const locations = (xml: string) => [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]!);
+    expect(locations(sitemapIndex)).toEqual([`${CANONICAL_WEBSITE_URL}sitemap-0.xml`]);
+    const canonical = DOCUMENT_ROUTES.map((route) => new URL(route, CANONICAL_WEBSITE_URL).href).sort();
+    expect(locations(sitemap).sort()).toEqual(canonical);
 
     expect(llms).toContain("# komodo-mcp");
     expect(llms).toContain(`\n${DISCLAIMER}\n`);
     expect(llms).toContain(`- [GitHub repository](${REPOSITORY_URL})`);
-    for (const route of DOCUMENT_ROUTES) {
-      expect(llms).toContain(`(${CANONICAL_WEBSITE_URL}${route.slice(1)})`);
-    }
+    const documentation = llms.split("## Documentation")[1]?.split("## Source")[0] ?? "";
+    const links = [...documentation.matchAll(/\]\(([^)]+)\)/g)].map((match) => match[1]!);
+    expect(links.sort()).toEqual(canonical);
     expect(llms).not.toMatch(/\]\(\//);
     expect(llms).not.toContain("undefined");
     expect(llms).not.toContain("404");
@@ -335,7 +368,7 @@ describe("production asset safety", () => {
     expect(css).toContain("Font Awesome Free 7.3.1");
     expect(css).toContain("https://fontawesome.com/license/free");
     expect(css).not.toMatch(/url\(["']?https?:/);
-    for (const name of ["claude", "evidence", "inspector", "openai", "opencode", "vscode"]) {
+    for (const name of ["claude", "inspector", "openai", "opencode", "requirements", "vscode"]) {
       expect(css).toContain(`--client-icon-${name}:`);
     }
   });

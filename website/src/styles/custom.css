@@ -146,8 +146,8 @@ html[data-has-hero] :is(.card, .starlight-aside) {
   --client-card-icon: var(--client-icon-opencode);
 }
 
-.sl-link-card a[data-client-icon="evidence"] {
-  --client-card-icon: var(--client-icon-evidence);
+.sl-link-card a[data-client-icon="requirements"] {
+  --client-card-icon: var(--client-icon-requirements);
 }
 
 .sl-link-card a[data-client-icon] .title {

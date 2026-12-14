@@ -128,9 +128,29 @@ same explicit environment, run the compiled server with stdin closed and
 redirect stderr to a local file, then inspect that file; successful startup with
 no MCP initialize will itself end with an initialization diagnostic.
 
+To reproduce a configuration failure offline, use the executable built from
+the current checkout. This command starts with an empty environment and omits
+`KOMODO_API_SECRET`. It needs no running mock or real credentials.
+
+```sh
+env -i KOMODO_ADDRESS=http://127.0.0.1:8089/komodo KOMODO_API_KEY=fixture-key ./target/release/komodo-mcp
+```
+
+The process exits with status 1 before contacting Core. Stdout stays empty.
+Stderr contains one JSON line like this, with the current timestamp.
+
+```json
+{"timestamp":"2026-12-07T12:00:00Z","level":"error","event":"configuration_error","issues":[{"setting":"KOMODO_API_SECRET","reason":"missing","message":"is required; set this environment variable"}]}
+```
+
+Read `issues[0].setting` to find the variable. Here `issues[0].reason` is
+`missing`, so set `KOMODO_API_SECRET` in the launched process environment and
+restart. Use the synthetic secret above for the mock. For selector errors and
+other reason codes, see [Startup diagnostics and hidden tools](reference/runtime.md#startup-diagnostics-and-hidden-tools).
+
 | Symptom / actual safe diagnostic | Corrective action |
 | --- | --- |
-| `configuration (configure)` and `KOMODO_API_SECRET is required` (similarly for either other required field) | Set the named variable in the launched process environment. An `.env` file alone has no effect. Restart the client/server after changing it. |
+| Published v0.9.0 only — `configuration (configure)` and `KOMODO_API_SECRET is required` | Set the missing variable in the launched process environment and restart. An `.env` file alone has no effect. |
 | `authentication (GetVersion)` / `Core rejected authentication; check the API key, secret, and enabled user.` / `HTTP 401` | For the mock, use `fixture-API-KEY-7d42` and `fixture-API-SECRET-a913` together. For real Core, check the key, secret, and enabled identity. |
 | `unreachable (GetVersion)` / `Unable to reach Core; check KOMODO_ADDRESS, connectivity, and TLS certificates.` | Start the mock, wait for `MOCK_CORE_READY`, and copy its actual address (including `/komodo`) into the client configuration. Check the port and real-Core TLS/network reachability. |
 | `launch compiled komodo-mcp; build it first and pass its executable path`, Inspector `ENOENT`, or helper `compiled executable not found` | Build the binary, supply its real path, and regenerate the configuration. Keep paths with spaces quoted in shell commands. |

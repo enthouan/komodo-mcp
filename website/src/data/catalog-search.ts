@@ -1,6 +1,7 @@
 import { type InputSchema, resolveInputReference, summarizeInputs } from "./tool-inputs.js";
+import { effectsFor, resultFor } from "./tool-summary.js";
 import registry from "../../../docs/tool-catalog.json";
-import { type Catalog, type CatalogTool, standaloneSchema, toolPageId } from "./tool-catalog.js";
+import { type Catalog, standaloneSchema, toolPageId } from "./tool-catalog.js";
 
 // Match whole resource names. Cross-resource tools have explicit assignments.
 const categoryRules = [
@@ -25,11 +26,6 @@ const categoryRules = [
 ] as const;
 
 export const CATALOG_CATEGORIES = categoryRules.map(({ id, label }) => ({ id, label }));
-export const CATALOG_BEHAVIORS = [
-  { id: "read", label: "Read only" },
-  { id: "write", label: "Writes data" },
-  { id: "destructive", label: "Potentially destructive" },
-] as const;
 
 function categoryFor(name: string) {
   const matches = categoryRules.filter(({ match }) => match.test(name));
@@ -37,16 +33,6 @@ function categoryFor(name: string) {
     throw new Error(`Expected one catalog category for ${name}, found ${matches.length}`);
   }
   return matches[0]!.id;
-}
-
-function behaviorFor(name: string, { annotations }: CatalogTool) {
-  const { readOnlyHint, destructiveHint } = annotations;
-  if (typeof readOnlyHint !== "boolean" || typeof destructiveHint !== "boolean") {
-    throw new Error(`Missing catalog behavior annotations for ${name}`);
-  }
-  // A deletion preview can carry both hints. The preview itself performs no write.
-  if (readOnlyHint) return "read";
-  return destructiveHint ? "destructive" : "write";
 }
 
 function indexInputs(root: InputSchema) {
@@ -88,6 +74,7 @@ export const CATALOG_ENTRIES = Object.entries(catalog.tools).map(([name, tool]) 
   href: `/${toolPageId(name)}/`,
   description: tool.description,
   category: categoryFor(name),
-  behavior: behaviorFor(name, tool),
+  ...effectsFor(name, tool),
+  result: resultFor(name, tool, standaloneSchema(catalog, tool.outputSchema)),
   ...indexInputs(standaloneSchema(catalog, tool.inputSchema)),
 }));

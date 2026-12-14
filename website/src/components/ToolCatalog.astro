@@ -1,6 +1,7 @@
 ---
 import { Badge } from "@astrojs/starlight/components";
-import { CATALOG_BEHAVIORS, CATALOG_CATEGORIES, CATALOG_ENTRIES } from "../data/catalog-search.js";
+import { CATALOG_BEHAVIORS } from "../data/tool-summary.js";
+import { CATALOG_CATEGORIES, CATALOG_ENTRIES } from "../data/catalog-search.js";
 
 const groups = CATALOG_CATEGORIES.map((category) => ({
   ...category,
@@ -55,6 +56,7 @@ const groups = CATALOG_CATEGORIES.map((category) => ({
               {tool.behavior === "destructive" && <Badge size="small" text="Potentially destructive" variant="danger" />}
             </div>
             <p>{tool.description.split(/(?<=[.!?])\s+/, 1)[0]}</p>
+            <p class="result"><strong>Result</strong> {tool.result}</p>
             {tool.inputs.html ? (
               <details class="input-fields">
                 <summary aria-label={`${tool.inputs.label} for ${tool.name}`}>{tool.inputs.label}</summary>
@@ -131,7 +133,11 @@ const groups = CATALOG_CATEGORIES.map((category) => ({
       status.textContent = `${shown} of ${total} tools shown`;
     }
 
+    // Group keystrokes into one Back step. Enter, blur and discrete filter changes
+    // finish an edit, so the next search can be undone independently.
+    let editing = false;
     function restoreFromUrl() {
+      editing = false;
       const moved = location.hash && document.getElementById(location.hash.slice(1));
       if (moved instanceof HTMLAnchorElement && moved.closest("[data-catalog-related]")) {
         location.replace(moved.href);
@@ -147,14 +153,17 @@ const groups = CATALOG_CATEGORIES.map((category) => ({
       reflectUrl(new URL(location.href));
     }
 
-    function reflectUrl(url: URL) {
+    function reflectUrl(url: URL, replace = true) {
       if (url.hash && document.getElementById(url.hash.slice(1))?.closest<HTMLElement>("[data-tool-group]")?.hidden) {
         url.hash = "built-in-tools";
       }
-      if (url.href !== location.href) history.replaceState(history.state, "", url);
+      if (url.href === location.href) return false;
+      if (replace) history.replaceState(history.state, "", url);
+      else history.pushState(history.state, "", url);
+      return true;
     }
 
-    function update() {
+    function update(typing = false) {
       filterTools();
       const url = new URL(location.href);
       for (const control of [search, category, behavior]) {
@@ -162,13 +171,18 @@ const groups = CATALOG_CATEGORIES.map((category) => ({
         if (value) url.searchParams.set(control.name, value);
         else url.searchParams.delete(control.name);
       }
-      reflectUrl(url);
+      const changed = reflectUrl(url, typing && editing);
+      editing = typing && (changed || editing);
     }
 
-    form.addEventListener("submit", (event) => event.preventDefault());
-    search.addEventListener("input", update);
-    category.addEventListener("change", update);
-    behavior.addEventListener("change", update);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      editing = false;
+    });
+    search.addEventListener("input", () => update(true));
+    search.addEventListener("blur", () => { editing = false; });
+    category.addEventListener("change", () => update());
+    behavior.addEventListener("change", () => update());
     form.addEventListener("reset", (event) => {
       event.preventDefault();
       search.value = "";
@@ -290,6 +304,8 @@ const groups = CATALOG_CATEGORIES.map((category) => ({
   }
 
   li p { margin-block-start: 0.6rem; }
+
+  .result { font-size: var(--sl-text-sm); }
 
   .input-fields {
     margin-block-start: 0.65rem;
