@@ -47,6 +47,22 @@ test("Back and Forward restore filter choices, grouping each search into one ste
   await expect(count).toHaveText(`1 of ${total} tools shown`);
 });
 
+test("mobile search is in the first viewport and behavior guidance opens by keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await gotoLoaded(page, "/reference/tools/");
+  const summary = page.locator("details > summary").filter({ hasText: "How to read behavior labels and results" });
+  const grants = page.getByRole("link", { name: "tool selection and grants" });
+  await expect(grants).toBeHidden();
+  await expect(page.getByRole("searchbox", { name: "Search tools" })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("combobox", { name: "Category" })).toBeInViewport({ ratio: 1 });
+  await summary.press("Enter");
+  await expect(grants).toBeVisible();
+  await expect(page.getByText(/Check the first outcome before retrying a write/)).toBeVisible();
+  await assertNoPageOverflow(page, "mobile behavior guidance");
+  await summary.press("Space");
+  await expect(grants).toBeHidden();
+});
+
 test("mobile keyboard users can read a preview result and reach its effect summary", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await gotoLoaded(page, "/reference/tools/?category=tag&behavior=read#built-in-tools");
