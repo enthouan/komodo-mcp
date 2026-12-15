@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { CATALOG_CATEGORIES, CATALOG_ENTRIES } from "../../src/data/catalog-search.js";
 import { DISCLAIMER } from "../../src/data/publication.js";
@@ -118,6 +119,12 @@ describe("production route contracts", () => {
       expect(source).not.toContain("Edit page");
       expect(normalizedText(document)).toContain(FOOTER_ATTRIBUTION);
       expect(normalizedText(document)).toContain(FOOTER_DISCLAIMER);
+
+      const head = required(elements(document, (element) => element.tagName === "head")[0], "head");
+      const touchIcons = findByAttribute(head, "link", "rel", "apple-touch-icon");
+      expect(touchIcons).toHaveLength(1);
+      expect(attribute(touchIcons[0]!, "href")).toBe("/apple-touch-icon.png");
+      expect(attribute(touchIcons[0]!, "sizes")).toBe("180x180");
 
       const runtimeAssets = elements(document, (element) =>
         ["img", "script", "source"].includes(element.tagName),
@@ -346,6 +353,12 @@ describe("Cloudflare-static publication contracts", () => {
 });
 
 describe("production asset safety", () => {
+  it("ships a 180 × 180 PNG with transparency for the iPhone Home Screen", async () => {
+    const icon = sharp(await readDistBuffer("apple-touch-icon.png"));
+    expect(await icon.metadata()).toMatchObject({ format: "png", width: 180, height: 180 });
+    expect((await icon.stats()).isOpaque).toBe(false);
+  });
+
   it("ships the local project mark and accessible request-flow diagram", async () => {
     const favicon = await readDist("favicon.svg");
     expect(favicon).toContain("komodo-mcp stacked-status mark");
