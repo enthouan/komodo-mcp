@@ -16,7 +16,7 @@ anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 chrono = "=0.4.46"
 http-body-util = "0.1"
-komodo_client = { version = "=2.3.2", default-features = false }
+komodo_client = { version = "=2.4.0", default-features = false }
 openssl = { version = "0.10", optional = true, features = ["vendored"] }
 reqwest = { version = "0.13.4", default-features = false }
 rmcp = { version = "=3.12.1", default-features = false, features = ["server", "transport-io", "transport-streamable-http-server", "macros"] }
