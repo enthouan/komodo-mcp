@@ -75,6 +75,10 @@ export default defineConfig({
         replacesTitle: false,
       },
       head: [
+        {
+          tag: "link",
+          attrs: { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png" },
+        },
         { tag: "link", attrs: { rel: "stylesheet", href: "/client-icons.css" } },
         { tag: "meta", attrs: { name: "robots", content: "index, follow" } },
         { tag: "meta", attrs: { name: "theme-color", content: THEME_COLOR } },
