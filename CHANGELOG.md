@@ -5,20 +5,38 @@ notes: short, categorized bullets with links to the relevant pull requests.
 
 ## Unreleased
 
-**Upgrade note.** Before upgrading a v0.8/v0.9 native package installation, [move the client to Docker stdio](https://komodo-mcp.com/docs/migrate-native/) or [build from tagged source](https://komodo-mcp.com/getting-started/stdio/#build-and-launch). New releases provide the container and GitHub's automatic source downloads.
+## v1.0.0
+
+**Upgrade note.** If your MCP client launches a v0.8 or v0.9 native executable, [move the client to Docker stdio](https://komodo-mcp.com/docs/migrate-native/) or [build from source](https://komodo-mcp.com/getting-started/stdio/#build-and-launch) before switching to 1.0. Keep your previous executable and configuration until the first Stack read succeeds.
 
 ### Added
 
-- Check supported Core and client versions and rehearse upgrades and rollbacks before changing installations. ([Stable support policy](https://komodo-mcp.com/docs/stable-support/) · [Change or restore an image pin](https://komodo-mcp.com/docs/upgrade-v1/) · [#156](https://github.com/enthouan/komodo-mcp/pull/156), [#158](https://github.com/enthouan/komodo-mcp/pull/158))
-- Verify the source inputs and multi-platform image against signed build records and software bills of materials. ([Verify a stable release](https://komodo-mcp.com/docs/stable-verification/) · [#159](https://github.com/enthouan/komodo-mcp/pull/159), [#169](https://github.com/enthouan/komodo-mcp/pull/169), [#171](https://github.com/enthouan/komodo-mcp/pull/171))
-- Preview Docker Hub mirror changes from a verified GHCR digest and recover a partial copy through the protected writer. ([#157](https://github.com/enthouan/komodo-mcp/pull/157), [#168](https://github.com/enthouan/komodo-mcp/pull/168), [#170](https://github.com/enthouan/komodo-mcp/pull/170))
+- Connect a client with scoped Core credentials and confirm access with a first Stack read. ([Verify your first read](https://komodo-mcp.com/getting-started/#verify-your-first-read) · [#160](https://github.com/enthouan/komodo-mcp/pull/160))
+- Check supported Core, Periphery and client versions before upgrading, and follow the rollback steps to restore a working image pin. ([Stable support policy](https://komodo-mcp.com/docs/stable-support/) · [Change or restore an image pin](https://komodo-mcp.com/docs/upgrade-v1/) · [#156](https://github.com/enthouan/komodo-mcp/pull/156), [#158](https://github.com/enthouan/komodo-mcp/pull/158))
+- Verify the source and multi-platform image against signed build records and software bills of materials. ([Verify a stable release](https://komodo-mcp.com/docs/stable-verification/) · [#159](https://github.com/enthouan/komodo-mcp/pull/159), [#169](https://github.com/enthouan/komodo-mcp/pull/169), [#171](https://github.com/enthouan/komodo-mcp/pull/171))
+- Mirror the verified GHCR image to Docker Hub with the same index digest and exact version tag. ([Install and run](https://komodo-mcp.com/getting-started/) · [#157](https://github.com/enthouan/komodo-mcp/pull/157), [#168](https://github.com/enthouan/komodo-mcp/pull/168), [#170](https://github.com/enthouan/komodo-mcp/pull/170), [#180](https://github.com/enthouan/komodo-mcp/pull/180))
+- Inspect the active tool count and names in a structured `server_ready` event on stderr at startup. ([Startup diagnostics and hidden tools](https://komodo-mcp.com/reference/configuration/#startup-diagnostics-and-hidden-tools) · [#176](https://github.com/enthouan/komodo-mcp/pull/176))
+- Identify invalid settings from the `configuration_error` event and its reason codes. ([Troubleshooting](https://komodo-mcp.com/guides/troubleshooting/) · [#176](https://github.com/enthouan/komodo-mcp/pull/176), [#178](https://github.com/enthouan/komodo-mcp/pull/178))
 
 ### Changed
 
-- Report the advertised tool catalog and configuration failures at startup, and return `Tool not found` for both hidden and unknown tool names. ([Runtime configuration](docs/reference/runtime.md#startup-diagnostics-and-hidden-tools))
-- Run the same digest-pinned image over Docker stdio or authenticated Compose HTTP. ([Docker stdio and Compose installation](https://komodo-mcp.com/getting-started/) · [#154](https://github.com/enthouan/komodo-mcp/pull/154), [#169](https://github.com/enthouan/komodo-mcp/pull/169))
-- Build from the tagged source using pinned online dependencies. Releases use GitHub's automatic source ZIP and tarball with zero uploaded assets. ([Build and launch](https://komodo-mcp.com/getting-started/stdio/#build-and-launch) · [#171](https://github.com/enthouan/komodo-mcp/pull/171))
-- See what each tool returns and whether a retry can repeat an action. Find the setting that caused a startup error. ([Tool catalog](https://komodo-mcp.com/reference/tools/) · [Troubleshooting](https://komodo-mcp.com/guides/troubleshooting/) · [#190](https://github.com/enthouan/komodo-mcp/pull/190))
+- Use the same digest-pinned image for Docker stdio and authenticated Compose HTTP. ([Install and run](https://komodo-mcp.com/getting-started/) · [#154](https://github.com/enthouan/komodo-mcp/pull/154), [#160](https://github.com/enthouan/komodo-mcp/pull/160), [#169](https://github.com/enthouan/komodo-mcp/pull/169))
+- Build from the tagged source with pinned dependencies downloaded online. The GitHub release includes the automatic ZIP and tarball. ([Build and launch](https://komodo-mcp.com/getting-started/stdio/#build-and-launch) · [#171](https://github.com/enthouan/komodo-mcp/pull/171))
+- Both registries now track published `main` builds under `latest`. Pin a version or digest to stay on a stable release. ([Change or restore an image pin](https://komodo-mcp.com/docs/upgrade-v1/) · [#180](https://github.com/enthouan/komodo-mcp/pull/180), [#182](https://github.com/enthouan/komodo-mcp/pull/182), [#187](https://github.com/enthouan/komodo-mcp/pull/187), [#189](https://github.com/enthouan/komodo-mcp/pull/189))
+- Check each tool’s inputs, results and the effects of repeating a call before approving it. ([Tool catalog](https://komodo-mcp.com/reference/tools/) · [#190](https://github.com/enthouan/komodo-mcp/pull/190))
+- Choose a client based on the transport and authentication it supports. ([Compatibility](https://komodo-mcp.com/getting-started/compatibility/) · [#190](https://github.com/enthouan/komodo-mcp/pull/190))
+
+### Fixed
+
+- Calls to hidden and unknown tools return the same JSON-RPC error, `-32602` (`Tool not found`), before contacting Core. ([Startup diagnostics and hidden tools](https://komodo-mcp.com/reference/configuration/#startup-diagnostics-and-hidden-tools) · [#176](https://github.com/enthouan/komodo-mcp/pull/176))
+
+### Removed
+
+- New releases no longer include prebuilt native executables or a separate offline source bundle. Earlier downloads remain available. ([Move a native client to Docker stdio](https://komodo-mcp.com/docs/migrate-native/) · [#160](https://github.com/enthouan/komodo-mcp/pull/160), [#169](https://github.com/enthouan/komodo-mcp/pull/169), [#171](https://github.com/enthouan/komodo-mcp/pull/171))
+
+### Security
+
+- Update JSON and URL parsing dependencies to `serde_json` 1.0.157 and `url` 2.5.9. ([#191](https://github.com/enthouan/komodo-mcp/pull/191), [#197](https://github.com/enthouan/komodo-mcp/pull/197))
 
 ## v0.9.0
 
