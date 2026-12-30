@@ -97,10 +97,13 @@ test("keyboard search finds tool references and repository guides", async ({ pag
   expect(problems).toEqual([]);
 });
 
-test("search button has an accessible name matching its visible label", async ({ page }) => {
+test("search button's accessible name includes its visible label and shortcut", async ({ page }) => {
   await gotoLoaded(page, "/getting-started/");
   const button = page.locator("button[data-open-modal]:visible").first();
-  await expect(button).toHaveAccessibleName(/^Search\b/);
+  const keys = button.locator("kbd kbd");
+  await expect(keys).toHaveCount(2);
+  await expect(keys.first()).toBeVisible();
+  await expect(button).toHaveAccessibleName(`Search ${(await keys.allInnerTexts()).join(" ")}`);
   await button.click();
   await expect(page.locator(".pagefind-ui__search-input:visible").first()).toBeFocused();
 });
