@@ -280,6 +280,9 @@ async fn read(State(s): State<StateData>, h: HeaderMap, Json(v): Json<Value>) ->
                 }
             }
             "GetAction" => Some(Json(d.action.clone()).into_response()),
+            "GetStack" => {
+                Some(Json(crate::support::inventory::Family::Stack.detail()).into_response())
+            }
             "GetProcedureActionState" => {
                 assert_eq!(p["procedure"], PROCEDURE);
                 Some(Json(json!({"running":d.running})).into_response())
@@ -397,7 +400,19 @@ async fn write(State(s): State<StateData>, h: HeaderMap, Json(v): Json<Value>) -
         value["config"][k] = x.clone();
     }
     let canonical: Procedure = serde_json::from_value(value).unwrap();
-    let value = serde_json::to_value(canonical).unwrap();
+    let mut value = serde_json::to_value(canonical).unwrap();
+    // Core 2.3.2 reserializes only its own DeployStack fields.
+    for stage in value["config"]["stages"].as_array_mut().unwrap() {
+        for step in stage["executions"].as_array_mut().unwrap() {
+            let execution = &mut step["execution"];
+            if execution["type"] == "DeployStack" {
+                execution["params"]
+                    .as_object_mut()
+                    .unwrap()
+                    .retain(|key, _| matches!(key.as_str(), "stack" | "services" | "stop_time"));
+            }
+        }
+    }
     d.procedures.insert(id, value.clone());
     let mut reply = value;
     match d.fault {

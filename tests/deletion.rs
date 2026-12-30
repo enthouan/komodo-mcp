@@ -37,6 +37,88 @@ async fn preview(s: &Session, input: &Value) -> Value {
 }
 
 #[tokio::test]
+async fn core_2_4_requires_the_new_stack_fields_and_binds_changes_without_deleting() {
+    let core = Core::start_deletion().await;
+    core.data.lock().unwrap().version = "2.4.0";
+    let (process, s) = Process::start_profile(&core.address, true, true).await;
+    let request = input("stack", STACK);
+    let missing = call(&s, "preview_resource_delete", request.clone()).await;
+    assert_eq!(missing.structured_content.unwrap()["kind"], "stale_preview");
+    {
+        let mut d = core.data.lock().unwrap();
+        d.stack["config"]["force_recreate"] = json!(false);
+        d.stack["config"]["send_unhealthy_alerts"] = json!(true);
+    }
+    let p = preview(&s, &request).await;
+    core.data.lock().unwrap().stack["config"]["force_recreate"] = json!(true);
+    let changed = call(&s, "apply_resource_delete", apply(&request, &p)).await;
+    assert_eq!(changed.structured_content.unwrap()["kind"], "stale_preview");
+    assert!(core.writes().is_empty());
+    process.finish(s).await;
+}
+
+#[tokio::test]
+async fn legacy_server_deletion_requires_the_raw_passkey_field() {
+    let core = Core::start_deletion().await;
+    core.data.lock().unwrap().server["config"]
+        .as_object_mut()
+        .unwrap()
+        .remove("passkey");
+    let (process, s) = Process::start_profile(&core.address, true, true).await;
+    let r = call(
+        &s,
+        "preview_resource_delete",
+        input("server", fixture::SERVER),
+    )
+    .await;
+    assert_eq!(r.structured_content.unwrap()["kind"], "stale_preview");
+    assert!(core.writes().is_empty());
+    process.finish(s).await;
+}
+
+#[tokio::test]
+async fn core_2_4_server_and_attachment_trust_changes_invalidate_deletions() {
+    let core = Core::start_deletion().await;
+    {
+        let mut d = core.data.lock().unwrap();
+        d.version = "2.4.0";
+        d.server["config"]
+            .as_object_mut()
+            .unwrap()
+            .remove("passkey");
+        d.server["info"]["public_key_post_quantum"] = json!("");
+        d.server["info"]["pending_public_key"] = json!("");
+        d.server["info"]["pending_public_key_post_quantum"] = json!("");
+        d.stack["config"]["force_recreate"] = json!(false);
+        d.stack["config"]["send_unhealthy_alerts"] = json!(true);
+    }
+    let (process, s) = Process::start_profile(&core.address, true, true).await;
+    for (request, key, field) in [
+        (
+            input("server", fixture::SERVER),
+            "pending_public_key",
+            "definition",
+        ),
+        (
+            input("stack", STACK),
+            "public_key_post_quantum",
+            "attachment",
+        ),
+    ] {
+        let p = preview(&s, &request).await;
+        core.data.lock().unwrap().server["info"][key] = json!("changed-private-trust");
+        let r = call(&s, "apply_resource_delete", apply(&request, &p)).await;
+        let error = r.structured_content.unwrap();
+        assert_eq!(error["kind"], "stale_preview");
+        assert_eq!(error["field"], field);
+        assert!(core.writes().is_empty());
+    }
+    process
+        .finish_excluding(s, &["changed-private-trust"])
+        .await;
+}
+
+#[tokio::test]
 async fn stack_and_deployment_delete_use_deployed_identity_and_keep_removal_separate_from_fresh_cleanup()
  {
     for (kind, id, count) in [("stack", STACK, 2), ("deployment", DEPLOYMENT, 1)] {
@@ -599,6 +681,8 @@ async fn deadline_keeps_submission_unknown_even_when_later_reads_observe_removal
         },
     )
     .unwrap();
+    // This direct client bypasses the binary's normal startup version probe.
+    assert_eq!(client.detect_version().await.unwrap().to_string(), "2.3.2");
     let request = input("deployment", DEPLOYMENT);
     let p = deletion::preview(
         &client,

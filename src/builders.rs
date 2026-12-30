@@ -224,9 +224,7 @@ async fn servers(
             return Err(unsupported());
         }
         ids.push(s.id.clone());
-        refs.push(
-            json!({"server":common::resource_baseline("server",&s),"public_key":s.info.public_key}),
-        );
+        refs.push(crate::server_configuration::baseline(&s));
     }
     Ok((ids, json!(refs)))
 }

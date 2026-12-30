@@ -114,10 +114,10 @@ async fn noop_and_explicit_clears_are_deliberate_partial_writes() {
 
 #[tokio::test]
 async fn private_baseline_and_reference_changes_invalidate_consumed_previews() {
-    for reference in [false, true] {
+    for key in [None, Some("public_key"), Some("public_key_post_quantum")] {
         let core = Core::start().await;
         let (p, s) = Process::start_profile(&core.address, true, true).await;
-        let input = edit(if reference {
+        let input = edit(if key.is_some() {
             json!({"target":{"kind":"server","target":{"id":SERVER}}})
         } else {
             json!({"branch":"next"})
@@ -125,8 +125,8 @@ async fn private_baseline_and_reference_changes_invalidate_consumed_previews() {
         let preview = preview(&s, &input).await;
         {
             let mut d = core.data.lock().unwrap();
-            if reference {
-                d.server["info"]["public_key"] = json!("different-private-trust");
+            if let Some(key) = key {
+                d.server["info"][key] = json!("different-private-trust");
             } else {
                 d.repos.get_mut(REPO).unwrap()["config"]["webhook_secret"] =
                     json!("secret-only-change");

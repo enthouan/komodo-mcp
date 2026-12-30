@@ -13,7 +13,7 @@ notes: short, categorized bullets with links to the relevant pull requests.
 
 - Connect a client with scoped Core credentials and confirm access with a first Stack read. ([Verify your first read](https://komodo-mcp.com/getting-started/#verify-your-first-read) · [#160](https://github.com/enthouan/komodo-mcp/pull/160))
 - Check supported Core, Periphery and client versions before upgrading, and follow the rollback steps to restore a working image pin. ([Stable support policy](https://komodo-mcp.com/docs/stable-support/) · [Change or restore an image pin](https://komodo-mcp.com/docs/upgrade-v1/) · [#156](https://github.com/enthouan/komodo-mcp/pull/156), [#158](https://github.com/enthouan/komodo-mcp/pull/158))
-- Verify the source and multi-platform image against signed build records and software bills of materials. ([Verify a stable release](https://komodo-mcp.com/docs/stable-verification/) · [#159](https://github.com/enthouan/komodo-mcp/pull/159), [#169](https://github.com/enthouan/komodo-mcp/pull/169), [#171](https://github.com/enthouan/komodo-mcp/pull/171))
+- Verify the source and multi-platform image against signed build records and software bills of materials. Docker Hub attaches these records to the image digest without adding a separate tag. ([Verify a stable release](https://komodo-mcp.com/docs/stable-verification/) · [#159](https://github.com/enthouan/komodo-mcp/pull/159), [#169](https://github.com/enthouan/komodo-mcp/pull/169), [#171](https://github.com/enthouan/komodo-mcp/pull/171), [#208](https://github.com/enthouan/komodo-mcp/pull/208))
 - Mirror the verified GHCR image to Docker Hub with the same index digest and exact version tag. ([Install and run](https://komodo-mcp.com/getting-started/) · [#157](https://github.com/enthouan/komodo-mcp/pull/157), [#168](https://github.com/enthouan/komodo-mcp/pull/168), [#170](https://github.com/enthouan/komodo-mcp/pull/170), [#180](https://github.com/enthouan/komodo-mcp/pull/180))
 - Inspect the active tool count and names in a structured `server_ready` event on stderr at startup. ([Startup diagnostics and hidden tools](https://komodo-mcp.com/reference/configuration/#startup-diagnostics-and-hidden-tools) · [#176](https://github.com/enthouan/komodo-mcp/pull/176))
 - Identify invalid settings from the `configuration_error` event and its reason codes. ([Troubleshooting](https://komodo-mcp.com/guides/troubleshooting/) · [#176](https://github.com/enthouan/komodo-mcp/pull/176), [#178](https://github.com/enthouan/komodo-mcp/pull/178))
@@ -25,9 +25,13 @@ notes: short, categorized bullets with links to the relevant pull requests.
 - Both registries now track published `main` builds under `latest`. Pin a version or digest to stay on a stable release. ([Change or restore an image pin](https://komodo-mcp.com/docs/upgrade-v1/) · [#180](https://github.com/enthouan/komodo-mcp/pull/180), [#182](https://github.com/enthouan/komodo-mcp/pull/182), [#187](https://github.com/enthouan/komodo-mcp/pull/187), [#189](https://github.com/enthouan/komodo-mcp/pull/189))
 - Check each tool’s inputs, results and the effects of repeating a call before approving it. ([Tool catalog](https://komodo-mcp.com/reference/tools/) · [#190](https://github.com/enthouan/komodo-mcp/pull/190))
 - Choose a client based on the transport and authentication it supports. ([Compatibility](https://komodo-mcp.com/getting-started/compatibility/) · [#190](https://github.com/enthouan/komodo-mcp/pull/190))
+- Update the MCP runtime to `rmcp` 3.17.0 and Tokio 1.55.0. ([#206](https://github.com/enthouan/komodo-mcp/pull/206), [#207](https://github.com/enthouan/komodo-mcp/pull/207))
+- Update `komodo_client` to 2.4.0. Core and Periphery 2.3.2 remain the supported pair. ([Stable support policy](https://komodo-mcp.com/docs/stable-support/) · [#192](https://github.com/enthouan/komodo-mcp/pull/192))
 
 ### Fixed
 
+- New iPhone Home Screen shortcuts use the round Komodo MCP logo. ([#200](https://github.com/enthouan/komodo-mcp/pull/200))
+- Keep the visible keyboard shortcut in the search button’s accessible name after the Starlight update. ([#205](https://github.com/enthouan/komodo-mcp/pull/205))
 - Calls to hidden and unknown tools return the same JSON-RPC error, `-32602` (`Tool not found`), before contacting Core. ([Startup diagnostics and hidden tools](https://komodo-mcp.com/reference/configuration/#startup-diagnostics-and-hidden-tools) · [#176](https://github.com/enthouan/komodo-mcp/pull/176))
 
 ### Removed

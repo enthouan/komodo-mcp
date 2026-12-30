@@ -8,7 +8,7 @@ import tempfile
 import container_registry as registry
 from container_release import INDEX, MANIFEST, describe, digest, index_children, main_build, public_ref
 from distribution import VERSION, require, sha256, unique_object
-from dockerhub_registry import DESTINATION, MAX_MANIFEST, SOURCE, Reader
+from dockerhub_registry import DESTINATION, MAX_MANIFEST, SOURCE, Missing, Reader
 import stable_evidence
 
 
@@ -97,8 +97,23 @@ def check_index(raw, index_digest):
     return {name: item["digest"] for name, item in platforms.items()}
 
 
+def hub_evidence(reader, index_digest):
+    """Only a complete, unambiguous OCI referrer listing can identify the Hub proof."""
+    matches = [item for item in reader.referrers(index_digest) if item.get("artifactType") == ARTIFACT_TYPE]
+    if not matches:
+        raise Missing("Docker Hub has no evidence referrer for this index")
+    require(len(matches) == 1, "ambiguous Docker Hub evidence referrers")
+    require(matches[0].get("mediaType") == MANIFEST, "invalid Docker Hub evidence media type")
+    return matches[0]
+
+
 def read_files(reader, index_digest, index_size, directory, expected_manifest=None):
-    raw = reader.manifest(location(index_digest))
+    if reader.image == DESTINATION:
+        ref = hub_evidence(reader, index_digest)
+        raw = reader.manifest(ref["digest"])
+        require(describe(raw) == ref["digest"] and len(raw) == ref["size"], "evidence referrer identity mismatch")
+    else:
+        raw = reader.manifest(location(index_digest))
     if expected_manifest is not None:
         require(raw == expected_manifest, "evidence manifest conflicts with the selected release")
     artifact = json.loads(raw, object_pairs_hook=unique_object)
@@ -174,23 +189,28 @@ def verify_public(reader, identity):
                             platforms, source["digest"]["sha256"], Path(tmp), identity=identity)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--registry", choices=(SOURCE, DESTINATION), default=SOURCE)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--source", type=Path, help="also compare a local copy of the internal CI source bundle")
     parser.add_argument("--index-digest", required=True, help="The tested digest recorded for this release")
-    parser.add_argument("--main", action="store_true", help="verify the published main latest alias")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--main", action="store_true", help="verify the published main latest alias")
+    mode.add_argument("--main-by-digest", action="store_true", help="verify a historical main image without reading latest")
     parser.add_argument("--output", type=Path, help="Retain all four verified files in a new directory")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    require(digest(args.index_digest), "invalid image index digest")
     reader = Reader(args.registry, {})
     source_digest = sha256(args.source) if args.source else None
-    if args.main:
-        require(describe(reader.manifest("latest")) == args.index_digest, "latest differs from selected main digest")
+    if args.main or args.main_by_digest:
+        if args.main:
+            require(describe(reader.manifest("latest")) == args.index_digest, "latest differs from selected main digest")
         proof = verify_main(reader, args.index_digest, source_digest, directory=args.output,
                             revision=args.revision, version=args.version)
-        require(describe(reader.manifest("latest")) == args.index_digest, "published main latest changed during verification")
+        if args.main:
+            require(describe(reader.manifest("latest")) == args.index_digest, "published main latest changed during verification")
     else:
         tag = public_ref(args.version).rsplit(":", 1)[1]
         index = reader.manifest(tag if args.registry == SOURCE else tag[1:])

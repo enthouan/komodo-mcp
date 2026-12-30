@@ -1,3 +1,4 @@
+import io
 import json
 from pathlib import Path
 import tarfile
@@ -15,9 +16,14 @@ from test_stable_evidence import verified_output
 
 class Registry:
     def __init__(self):
+        self.image = public.SOURCE
         self.manifests = {}
         self.blobs = {}
         self.puts = 0
+        self.refs = {}
+
+    def referrers(self, identifier):
+        return self.refs.get(identifier, [])
 
     def manifest(self, ref):
         if ref not in self.manifests:
@@ -133,6 +139,75 @@ class PublicEvidenceTests(unittest.TestCase):
                 operation()
         self.assertEqual(self.registry.puts, 0)
         self.assertFalse(self.registry.blobs)
+
+    def attach_on_hub(self):
+        proof = public.publish(self.identity, self.paths)
+        raw = self.registry.manifests[self.tag]
+        self.registry.image = public.DESTINATION
+        self.registry.manifests[proof] = raw
+        ref = public.descriptor(public.MANIFEST, raw) | {"artifactType": public.ARTIFACT_TYPE}
+        self.registry.refs[self.index] = [ref]
+        return ref
+
+    def test_hub_main_and_version_proofs_survive_removing_the_legacy_tag(self):
+        for main in (False, True):
+            with self.subTest(main=main):
+                if main:
+                    self.prepare(main=True)
+                self.registry.image = public.SOURCE
+                public.publish(self.identity, self.paths)
+                original = public.verify_public(self.registry, self.identity)
+                ref = self.attach_on_hub()
+                self.registry.refs[self.index].insert(0, ref | {"artifactType": "application/example+json"})
+                del self.registry.manifests[self.tag]
+                if main:
+                    result = public.verify_main(self.registry, self.index, self.source)
+                else:
+                    result = public.verify_mirror(self.registry, self.version, self.revision,
+                                                  self.index, self.platforms, self.source)
+                self.assertEqual(original, {key: result[key] for key in original})
+
+    def test_hub_cannot_use_a_legacy_tag_to_mask_a_missing_or_invalid_referrer(self):
+        ref = self.attach_on_hub()
+        for refs, exception in [
+            ([], Missing),
+            ([ref | {"artifactType": "application/example+json"}], Missing),
+            ([ref, ref], DistributionError),
+            ([ref | {"mediaType": public.INDEX}], DistributionError),
+            ([ref | {"size": ref["size"] + 1}], DistributionError),
+            ([ref | {"digest": self.index}], DistributionError),
+        ]:
+            with self.subTest(refs=refs), self.assertRaises(exception):
+                self.registry.refs[self.index] = refs
+                public.verify_mirror(self.registry, self.version, self.revision, self.index, self.platforms)
+
+    def test_hub_pin_checks_returned_manifest_bytes_and_its_subject(self):
+        ref = self.attach_on_hub()
+        artifact = json.loads(self.registry.manifests[ref["digest"]])
+        artifact["subject"]["digest"] = "sha256:" + "0" * 64
+        data = json.dumps(artifact, separators=(",", ":"), sort_keys=True).encode()
+        self.registry.manifests[ref["digest"]] = data
+        with self.assertRaisesRegex(DistributionError, "referrer identity"):
+            public.verify_mirror(self.registry, self.version, self.revision, self.index, self.platforms)
+        ref.update(public.descriptor(public.MANIFEST, data))
+        self.registry.manifests[ref["digest"]] = data
+        with self.assertRaisesRegex(DistributionError, "unexpected subject"):
+            public.verify_mirror(self.registry, self.version, self.revision, self.index, self.platforms)
+
+    def test_historical_main_uses_the_pinned_index_without_weakening_latest_checks(self):
+        self.prepare(main=True)
+        ref = self.attach_on_hub()
+        del self.registry.manifests[self.tag]
+        self.registry.manifests["latest"] = b"next published main"
+        args = ["--registry", public.DESTINATION, "--version", self.version, "--revision", self.revision,
+                "--index-digest", self.index]
+        with patch.object(public, "Reader", return_value=self.registry), patch("sys.stdout", new=io.StringIO()) as out:
+            public.main(["--main-by-digest", *args])
+            self.assertEqual(json.loads(out.getvalue())["manifest_digest"], ref["digest"])
+            with self.assertRaisesRegex(DistributionError, "latest differs"):
+                public.main(["--main", *args])
+            with self.assertRaisesRegex(DistributionError, "main source or runtime version"):
+                public.main(["--main-by-digest", *args, "--revision", "b" * 40])
 
     def test_verifier_rejects_wrong_source_platform_digest_and_build_identity(self):
         public.publish(self.identity, self.paths)

@@ -395,7 +395,7 @@ async fn server(client: &CoreClient, target: DetailInput) -> Result<Server, AppE
         id: s.id,
         name: text(client, &s.name, 128),
         cached_state: s.info.state.to_string().to_ascii_lowercase(),
-        enabled: full.config.enabled,
+        enabled: full.config.settings.enabled,
         infrastructure_error_present: s.info.err.is_some(),
     })
 }

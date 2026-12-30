@@ -49,6 +49,21 @@ fn ts(s: &str) -> i64 {
         .timestamp_millis()
 }
 
+#[test]
+fn fixture_preserves_core_seconds_steps_and_combined_day_constraints() {
+    let next = |expression| {
+        fixture::occurrence(
+            "2026-11-13T12:00:00Z".parse().unwrap(),
+            expression,
+            "Cron",
+            "UTC",
+        )
+    };
+    assert!(next("5/5 * * * *").is_err());
+    assert_eq!(next("0 5/5 * * * *").unwrap(), ts("2026-11-13T12:05:00Z"));
+    assert_eq!(next("0 0 9 13 * FRI").unwrap(), ts("2027-08-13T09:00:00Z"));
+}
+
 #[tokio::test]
 async fn all_profiles_direct_calls_and_generic_definition_edits_keep_schedule_effect_gates_before_io()
  {

@@ -78,6 +78,13 @@ Keep review until safe cutover. The main publication workflow owns both
 needs no manual flag. See [the Docker Hub runbook](../../../docs/releases/dockerhub.md)
 for owner setup, cutover, recovery and public acceptance.
 
+Keep Docker Hub tags for runnable images. Mirror the signed evidence by digest
+as an OCI referrer and verify its discovery and exact identity anonymously.
+Keep the durable `sha256-<index hex>.evidence` tag on GHCR. For an older main
+build use the updated verifier with `--main-by-digest` and the original inputs.
+Retiring legacy Hub evidence tags requires explicit owner approval and the
+[per-build checks](../../../docs/releases/dockerhub.md#retire-legacy-docker-hub-evidence-tags).
+
 ## Tools and initial inspection
 
 Use Git, Python 3.11+ (standard library only), the repository's pinned Rust

@@ -106,6 +106,11 @@ impl Core {
             ..Default::default()
         })
         .unwrap();
+        // Core 2.3.2 has no 2.4 empty-delete override.
+        sync["config"]
+            .as_object_mut()
+            .unwrap()
+            .remove("allow_empty_delete");
         sync["info"]["pending_error"] = json!(PRIVATE[3]);
         sync["info"]["remote_contents"] =
             json!([{"resource_path":"","path":"private-file","contents":PRIVATE[2]}]);
@@ -363,6 +368,10 @@ async fn write(
         assert_eq!(op, "UpdateResourceSync");
         d.syncs[p["id"].as_str().unwrap()].clone()
     };
+    saved["config"]
+        .as_object_mut()
+        .unwrap()
+        .remove("allow_empty_delete");
     saved["config"]
         .as_object_mut()
         .unwrap()
