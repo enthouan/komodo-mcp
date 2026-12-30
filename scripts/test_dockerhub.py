@@ -28,6 +28,15 @@ IDENTITY = {"index_digest": DIGEST, "referrers": {DIGEST: []}, "platforms": {}, 
 class Tags:
     def __init__(self):
         self.tags = {}
+        self.attachments = []
+
+    def attach(self, identifier):
+        self.attachments.append({"digest": identifier, "size": len(b"signed evidence"),
+                                 "mediaType": registry.MANIFEST, "artifactType": dockerhub.public_evidence.ARTIFACT_TYPE})
+
+    def referrers(self, identifier):
+        assert identifier == DIGEST
+        return self.attachments
 
     def manifest(self, tag):
         if tag not in self.tags:
@@ -47,7 +56,7 @@ class DockerHubPolicy(unittest.TestCase):
         self.m.source = Tags()
         self.m.source_graph = Mock(return_value=IDENTITY)
         self.m.verify_evidence = Mock(return_value=PROOF)
-        self.m.copy_evidence = Mock(side_effect=lambda _: self.m.hub.tags.update({self.m.evidence_tag: b"signed evidence"}))
+        self.m.copy_evidence = Mock(side_effect=self.m.hub.attach)
         self.m.login = Mock()
         self.m.release_state = Mock()
         self.m.copy = Mock(side_effect=lambda: self.m.hub.tags.update({"1.0.0": RAW}))
@@ -73,7 +82,7 @@ class DockerHubPolicy(unittest.TestCase):
         result = self.run_publication(True)
         self.assertEqual(result["dockerhub_status"], "verified")
         self.assertEqual(result["verified_hub"]["index_digest"], DIGEST)
-        self.assertEqual(self.m.hub.tags, {"1.0.0": RAW, self.m.evidence_tag: b"signed evidence"})
+        self.assertEqual(self.m.hub.tags, {"1.0.0": RAW})
         self.m.copy_evidence.assert_called_once_with(PROOF)
         self.run_publication(True)
         self.m.copy.assert_called_once()
@@ -97,17 +106,21 @@ class DockerHubPolicy(unittest.TestCase):
         self.m.copy.assert_not_called()
 
     def test_conflicting_evidence_blocks_all_writes_before_image_copy(self):
-        self.m.hub.tags[self.m.evidence_tag] = b"unrelated proof"
-        with self.assertRaisesRegex(ValueError, "conflicting immutable Docker Hub evidence"):
+        self.m.hub.attach(OTHER)
+        with self.assertRaisesRegex(ValueError, "conflicting Docker Hub evidence"):
+            self.run_publication(True)
+        self.m.hub.attach(PROOF)
+        with self.assertRaisesRegex(ValueError, "ambiguous Docker Hub evidence"):
             self.run_publication(True)
         self.m.login.assert_not_called()
 
-    def test_missing_evidence_tag_is_repaired_without_touching_matching_image(self):
-        self.m.hub.tags = {"1.0.0": RAW, "latest": RAW}
+    def test_missing_referrer_is_repaired_by_digest_even_when_a_legacy_tag_exists(self):
+        self.m.hub.tags = {"1.0.0": RAW, "latest": RAW, dockerhub.public_evidence.location(DIGEST): b"signed evidence"}
+        before = self.m.hub.tags.copy()
 
         def lost_response(identifier):
             self.assertEqual(identifier, PROOF)
-            self.m.hub.tags[self.m.evidence_tag] = b"signed evidence"
+            self.m.hub.attach(identifier)
             raise subprocess.TimeoutExpired("regctl", 1)
 
         self.m.copy_evidence.side_effect = lost_response
@@ -117,6 +130,24 @@ class DockerHubPolicy(unittest.TestCase):
         self.m.copy.assert_not_called()
         self.m.put_latest.assert_not_called()
         self.m.verify_evidence.assert_any_call(self.m.hub, IDENTITY)
+        self.assertEqual(before, self.m.hub.tags)
+
+    def test_repair_targets_only_the_proof_digest(self):
+        publisher = dockerhub.DockerHubPublisher(self.args, self.root)
+        with patch.object(publisher, "writer") as write:
+            publisher.copy_evidence(PROOF)
+            write.assert_called_once_with("image", "copy", "--force-recursive", "--referrers",
+                                          registry.SOURCE + "@" + PROOF, registry.DESTINATION + "@" + PROOF)
+
+    def test_recursive_copy_that_already_attached_the_proof_skips_repair(self):
+        def copy():
+            self.m.hub.tags["1.0.0"] = RAW
+            self.m.hub.attach(PROOF)
+
+        self.m.copy.side_effect = copy
+        self.run_publication(True)
+        self.m.copy_evidence.assert_not_called()
+        self.assertEqual(self.m.hub.tags, {"1.0.0": RAW})
 
     def test_different_valid_ghcr_evidence_stops_before_copy(self):
         self.m.verify_evidence.return_value = OTHER
@@ -137,7 +168,8 @@ class DockerHubPolicy(unittest.TestCase):
             self.assertEqual(read.call_count, 1)
 
     def test_failed_destination_signature_blocks_latest(self):
-        self.m.hub.tags = {self.m.evidence_tag: b"signed evidence", "1.0.0": RAW}
+        self.m.hub.tags = {"1.0.0": RAW}
+        self.m.hub.attach(PROOF)
         def substituted(reader, _identity):
             if reader is self.m.hub:
                 raise ValueError("unexpected signing identity")
@@ -185,7 +217,8 @@ class DockerHubPolicy(unittest.TestCase):
 
         def alias(raw):
             self.assertEqual(self.m.hub.tags[DIGEST], RAW)
-            self.assertEqual(self.m.hub.tags[self.m.evidence_tag], b"signed evidence")
+            self.assertEqual(dockerhub.public_evidence.hub_evidence(self.m.hub, DIGEST)["digest"], PROOF)
+            self.assertNotIn(dockerhub.public_evidence.location(DIGEST), self.m.hub.tags)
             self.m.hub.tags["latest"] = raw
             raise subprocess.TimeoutExpired("regctl", 1)
 
@@ -208,7 +241,7 @@ class DockerHubPolicy(unittest.TestCase):
         self.m.put_latest.assert_not_called()
         self.m.copy.assert_not_called()
 
-    def test_matching_main_requires_no_review_but_a_missing_evidence_tag_does(self):
+    def test_matching_main_requires_no_review_but_a_missing_evidence_referrer_does(self):
         self.main_publication()
         self.m.hub.tags = {"latest": RAW, DIGEST: RAW, PROOF: b"signed evidence"}
         plan = self.run_publication(False)
@@ -230,7 +263,7 @@ class DockerHubPolicy(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Hub copy failed"):
             self.run_publication(True)
         self.m.put_latest.assert_not_called()
-        self.m.copy_evidence.side_effect = lambda _: self.m.hub.tags.update({self.m.evidence_tag: b"signed evidence"})
+        self.m.copy_evidence.side_effect = self.m.hub.attach
         plan = self.run_publication(False)
         self.assertTrue(dockerhub.eligible(plan))
         self.assertFalse(plan["copy_or_repair_image"])
@@ -249,9 +282,8 @@ class DockerHubPolicy(unittest.TestCase):
             self.run_publication(True)
         self.m.login.assert_not_called()
         self.previous.return_value = {"build": self.m.build | {"run_number": 7}}
-        self.m.copy_evidence.side_effect = lambda _: (
-            self.m.hub.tags.update({self.m.evidence_tag: b"signed evidence"}),
-            self.m.source.tags.update(latest=b"newer main"))
+        self.m.copy_evidence.side_effect = lambda proof: (
+            self.m.hub.attach(proof), self.m.source.tags.update(latest=b"newer main"))
         with self.assertRaisesRegex(ValueError, "GHCR latest changed"):
             self.run_publication(True)
         self.m.put_latest.assert_not_called()
@@ -404,6 +436,74 @@ class DockerHubPolicy(unittest.TestCase):
         self.assertRegex(contract, r"secrets:\n      DOCKERHUB_TOKEN:\n[^\n]+\n        required: true")
 
 
+class HubReferrers(unittest.TestCase):
+    def setUp(self):
+        self.reader = registry.Reader(registry.DESTINATION, {})
+        self.reader.token = "fixture"
+        self.reader.opener = Mock()
+        self.url = f"https://{self.reader.host}/v2/{registry.REPOSITORY}/referrers/{DIGEST}"
+        self.index = {"schemaVersion": 2, "mediaType": registry.INDEX, "manifests": []}
+
+    def respond(self, data, *, headers=None):
+        response = io.BytesIO(data)
+        response.status = 200
+        response.headers = headers or {}
+        self.reader.opener.open.return_value = response
+
+    def test_public_discovery_uses_the_anonymous_oci_endpoint(self):
+        entry = {"artifactType": dockerhub.public_evidence.ARTIFACT_TYPE, "digest": PROOF,
+                 "mediaType": registry.MANIFEST, "size": 1200}
+        self.respond(json.dumps(self.index | {"manifests": [entry]}).encode())
+        self.assertEqual(dockerhub.public_evidence.hub_evidence(self.reader, DIGEST), entry)
+        req = self.reader.opener.open.call_args.args[0]
+        self.assertEqual(req.full_url, self.url)
+        self.assertEqual(req.get_header("Accept"), registry.INDEX)
+        self.respond(json.dumps(self.index).encode())
+        with self.assertRaises(registry.Missing):
+            dockerhub.public_evidence.hub_evidence(self.reader, DIGEST)
+
+    def test_partial_or_malformed_listings_are_never_treated_as_missing(self):
+        raw = json.dumps(self.index).encode()
+        for payload, headers in [
+            (raw, {"Link": '<next>; rel="next"'}),
+            (raw + b" " * registry.MAX_MANIFEST, {}),
+            (raw.replace(b"[]", b'[], "manifests": []'), {}),
+            (json.dumps(self.index | {"mediaType": registry.MANIFEST}).encode(), {}),
+            (json.dumps(self.index | {"manifests": [{}]}).encode(), {}),
+            (json.dumps(self.index | {"manifests": [{"digest": "latest", "size": 1}]}).encode(), {}),
+        ]:
+            with self.subTest(payload=payload[:100], headers=headers), self.assertRaises(ValueError):
+                self.respond(payload, headers=headers)
+                dockerhub.public_evidence.hub_evidence(self.reader, DIGEST)
+
+    def test_referrers_endpoint_errors_do_not_authorize_repair(self):
+        for status in (404, 429, 503):
+            body = io.BytesIO(b'{"errors":[{"code":"BLOB_UNKNOWN"}]}')
+            self.reader.opener.open.side_effect = HTTPError(self.url, status, "error", {}, body)
+            with self.subTest(status=status), self.assertRaisesRegex(RuntimeError, f"HTTP {status}"):
+                dockerhub.public_evidence.hub_evidence(self.reader, DIGEST)
+
+
+class VerificationGuide(unittest.TestCase):
+    def test_both_registry_checks_must_pass(self):
+        guide = (dockerhub.ROOT / "docs/releases/dockerhub.md").read_text()
+        snippet = guide.split("## Verify published main\n", 1)[1].split("```sh\n", 1)[1].split("```", 1)[0]
+        stub = """
+        python3() {
+          printf '%s\\n' "$4"
+          test "$4" != "$fail/enthouan/komodo-mcp"
+        }
+        """
+        for failure in ("ghcr.io", "docker.io", ""):
+            with self.subTest(failure=failure):
+                result = subprocess.run(["/bin/sh", "-ec", stub + snippet], env={"fail": failure},
+                                        capture_output=True, text=True)
+                self.assertEqual(result.stdout.splitlines(), [registry.SOURCE, registry.DESTINATION])
+                self.assertEqual(result.returncode == 0, not failure)
+                if failure:
+                    self.assertIn("Verification failed for " + failure, result.stderr)
+
+
 class EmptyRegistry(unittest.TestCase):
     def test_name_unknown_requires_an_independently_public_hub_repository(self):
         def missing_name(image, ref):
@@ -520,6 +620,10 @@ class RecursiveCopy(unittest.TestCase):
                 publisher.copy_evidence(proof)
             self.assertEqual(src_proof, registry.evidence_graph(hub, proof, index))
             self.assertEqual(len(src_proof["referrers"]), 3)
+            self.assertEqual([item["digest"] for item in hub.referrers(index)], [proof])
+            tags = subprocess.check_output(["regctl", "tag", "ls", hub.image], env=hub.env, text=True).splitlines()
+            self.assertIn(version, tags)
+            self.assertNotIn(dockerhub.public_evidence.location(index), tags)
 
             for hidden in (source, hub):
                 listing = hidden.referrers

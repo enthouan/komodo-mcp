@@ -6,6 +6,7 @@ import subprocess
 from urllib import error, parse, request
 
 from container_release import INDEX, MANIFEST, MAX_LAYER, REPOSITORY, TARGETS, check, describe, digest, verify_config
+from distribution import unique_object
 
 SOURCE = "ghcr.io/" + REPOSITORY
 DESTINATION = "docker.io/" + REPOSITORY
@@ -53,7 +54,8 @@ class Reader:
                 params = parse.urlencode({"service": self.service, "scope": f"repository:{REPOSITORY}:pull"})
                 with self.opener.open(self.auth + "?" + params, timeout=30) as response:
                     self.token = json.load(response)["token"]
-            req = request.Request(url, headers={"Accept": f"{INDEX}, {MANIFEST}" if kind == "manifests" else "*/*"})
+            accept = {"manifests": f"{INDEX}, {MANIFEST}", "referrers": INDEX}.get(kind, "*/*")
+            req = request.Request(url, headers={"Accept": accept})
             req.add_unredirected_header("Authorization", "Bearer " + self.token)
             try:
                 return self.opener.open(req, timeout=90)
@@ -62,7 +64,7 @@ class Reader:
                     if failure.code == 401 and attempt == 0:
                         self.token = None
                         continue
-                    if failure.code == 404 and failure.geturl() == url:
+                    if kind in ("manifests", "blobs") and failure.code == 404 and failure.geturl() == url:
                         body = json.loads(failure.read(8192)).get("errors", [])
                         codes = {entry.get("code") for entry in body}
                         if codes == {"NAME_UNKNOWN"} and self.image == DESTINATION and kind == "manifests":
@@ -97,6 +99,20 @@ class Reader:
         return bytes(buf)
 
     def referrers(self, identifier):
+        if self.image == DESTINATION:
+            # Public verification needs no regctl installation or fallback tags on Hub.
+            check(digest(identifier), "invalid referrers subject")
+            with self.open("referrers", identifier) as response:
+                check(response.status == 200 and not response.headers.get("Link"),
+                      "incomplete Docker Hub referrers response")
+                raw = response.read(MAX_MANIFEST + 1)
+            check(len(raw) <= MAX_MANIFEST, "oversized Docker Hub referrers response")
+            index = json.loads(raw, object_pairs_hook=unique_object)
+            check(isinstance(index, dict) and index.get("schemaVersion") == 2 and index.get("mediaType") == INDEX
+                  and isinstance(index.get("manifests"), list), "invalid Docker Hub referrers index")
+            for item in index["manifests"]:
+                descriptor(item, MAX_MANIFEST)
+            return index["manifests"]
         result = subprocess.run(["regctl", "artifact", "list", self.image + "@" + identifier,
                                  "--format", "{{json .Descriptors}}"], check=True,
                                 capture_output=True, env=self.env, timeout=120)
@@ -106,7 +122,8 @@ class Reader:
 
 
 def descriptor(item, limit):
-    check(digest(item["digest"]) and type(item["size"]) is int and 0 <= item["size"] <= limit,
+    check(isinstance(item, dict) and digest(item.get("digest")) and type(item.get("size")) is int
+          and 0 <= item["size"] <= limit,
           "invalid OCI descriptor")
     return item["digest"], item["size"]
 
@@ -187,7 +204,7 @@ def manifest_closure(reader, raw, identifier, *, configs=(), check_config=None,
                     blobs.add(blob_key)
         attachments = reader.referrers(key)
         if key == identifier and separate_evidence is not None:
-            # The explicit evidence tag is independently walked even on registries that omit this edge.
+            # Evidence is independently walked by digest, even if GHCR omits its referrer edge.
             attachments = [item for item in attachments if item["digest"] != separate_evidence]
         refs[key] = {item["digest"] for item in attachments}
         for desc in children + attachments:

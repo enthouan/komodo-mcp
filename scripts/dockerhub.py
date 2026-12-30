@@ -75,7 +75,6 @@ class DockerHubPublisher:
         self.evidence_digest = args.evidence_digest
         check(re.fullmatch(r"[0-9a-f]{64}", self.source_sha256) and digest(self.evidence_digest),
               "invalid receipt source or evidence digest")
-        self.evidence_tag = public_evidence.location(self.identifier)
 
     def release_state(self):
         expected = self.git.metadata(self.version, self.revision)
@@ -104,10 +103,8 @@ class DockerHubPublisher:
 
     def checked_evidence(self, expected_graph, identity):
         expected = expected_graph["manifest_digest"]
-        observed = tag_digest(self.hub, self.evidence_tag)
-        if observed is None:
-            raise Missing("Docker Hub has no evidence tag for this index")
-        check(observed == expected, "conflicting immutable Docker Hub evidence manifest")
+        observed = public_evidence.hub_evidence(self.hub, self.identifier)["digest"]
+        check(observed == expected, "conflicting Docker Hub evidence referrer")
         check(self.verify_evidence(self.hub, identity) == expected, "Docker Hub evidence changed during verification")
         equivalent(expected_graph, evidence_graph(self.hub, expected, self.identifier))
         return observed
@@ -170,8 +167,9 @@ class DockerHubPublisher:
                     DESTINATION + target)
 
     def copy_evidence(self, identifier):
+        # Preserve the signed manifest's subject without creating an additional Hub tag.
         self.writer("image", "copy", "--force-recursive", "--referrers", SOURCE + "@" + identifier,
-                    DESTINATION + ":" + self.evidence_tag)
+                    DESTINATION + "@" + identifier)
 
     def put_latest(self, raw):
         self.writer("manifest", "put", DESTINATION + ":latest", "--content-type", INDEX, data=raw)
@@ -200,7 +198,7 @@ def reconcile(publisher, write):
     advance = publisher.main and current != publisher.identifier
     if advance and current:
         # Authenticate the previous Hub digest against the primary's durable proof.
-        # A partial mirror may itself be missing the evidence tag.
+        # A partial mirror may itself be missing the evidence referrer.
         check(not superseded(publisher.git, publisher.source, current, publisher.build),
               "Docker Hub already serves a newer main build")
     plan = {"tag": "latest" if publisher.main else "v" + publisher.version, "version": publisher.version,
