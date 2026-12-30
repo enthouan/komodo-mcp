@@ -1,4 +1,11 @@
-use std::{fmt, sync::Arc, time::Duration};
+use std::{
+    fmt,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use komodo_client::{
     KomodoClient,
@@ -68,6 +75,7 @@ impl Default for RequestPolicy {
 
 struct Upstream {
     sdk: KomodoClient,
+    core_2_3_2: AtomicBool,
     bounded_request: reqwest::RequestBuilder,
     execute_request: reqwest::RequestBuilder,
     write_request: reqwest::RequestBuilder,
@@ -157,6 +165,7 @@ impl CoreClient {
         Ok(Self {
             upstream: Arc::new(Upstream {
                 sdk,
+                core_2_3_2: AtomicBool::new(false),
                 bounded_request,
                 execute_request,
                 write_request,
@@ -460,7 +469,7 @@ impl CoreClient {
             _ => return Err(AppError::new(ErrorKind::UnsupportedTarget, "write", None)),
         };
         crate::configuration::require_edit(self)?;
-        let parameters = serde_json::to_value(request).map_err(|_| {
+        let mut parameters = serde_json::to_value(request).map_err(|_| {
             AppError::arguments(operation, "Use a supported typed configuration request")
         })?;
         crate::resource_syncs::guard_write(self, operation, &parameters)?;
@@ -497,6 +506,9 @@ impl CoreClient {
                     .any(|f| parameters["config"].get(f).is_some()))
                 || (operation == "CreateServer" && parameters["config"]["enabled"] == true),
         )?;
+        if matches!(operation, "CreateProcedure" | "UpdateProcedure") && self.core_2_3_2() {
+            crate::procedures::omit_unset_stack_overrides(&mut parameters["config"]);
+        }
         let expected_config = parameters
             .get("config")
             .and_then(serde_json::Value::as_object)
@@ -1090,10 +1102,19 @@ impl CoreClient {
             .map_err(|_| AppError::new(ErrorKind::InvalidResponse, operation, Some(status)))
     }
 
+    /// Use the legacy wire shape only for the exact supported Core version.
+    /// Unprobed and other versions keep the full SDK evidence requirements.
+    pub(crate) fn core_2_3_2(&self) -> bool {
+        self.upstream.core_2_3_2.load(Ordering::Relaxed)
+    }
+
     pub async fn detect_version(&self) -> Result<CoreVersion, AppError> {
         let response = self.read(GetVersion {}).await?;
         semver::Version::parse(&response.version)
             .map_err(|_| AppError::new(ErrorKind::InvalidResponse, "GetVersion", None))?;
+        self.upstream
+            .core_2_3_2
+            .store(response.version == "2.3.2", Ordering::Relaxed);
         Ok(CoreVersion(
             self.upstream.redactor.redact(&response.version),
         ))

@@ -9,6 +9,7 @@ import { DOCKER_HUB_IMAGE, INSTALL_COMPOSE_URL, INSTALL_IMAGE, INSTALLATION_SOUR
 import { installationCandidate, previewCandidate } from "../../src/data/installation-preview.js";
 import { OPERATOR_GUIDES } from "../../src/data/operator-guides.js";
 import {
+  CORE_FIXTURE_VERSION,
   KOMODO_CLIENT_VERSION,
   PROJECT_LICENSE,
   PROJECT_VERSION,
@@ -183,7 +184,7 @@ describe("installation and client accuracy", () => {
     expect(text).toContain("openssl rand -hex 32");
     expect(anchorHrefs(guide.document).includes("https://hub.docker.com/r/enthouan/komodo-mcp")).toBe(Boolean(DOCKER_HUB_IMAGE));
     if (DOCKER_HUB_IMAGE) expect(text).toContain(`docker pull ${DOCKER_HUB_IMAGE}`);
-    expect(text).toContain(`Komodo Core ${KOMODO_CLIENT_VERSION} with Periphery ${KOMODO_CLIENT_VERSION}`);
+    expect(text).toContain(`Komodo Core ${CORE_FIXTURE_VERSION} with Periphery ${CORE_FIXTURE_VERSION}`);
     if (previewCandidate) {
       expect(INSTALL_IMAGE).toBe(`komodo-mcp-candidate@${previewCandidate.indexDigest}`);
       expect(text).toContain(previewCandidate.archiveSha256);
@@ -373,8 +374,17 @@ describe("canonical documentation sources", () => {
     expect(text).toContain(`Latest release ${RELEASE_TAG}`);
     expect(source).toContain(`href="${RELEASE_URL}"`);
     expect(text).toContain(`komodo_client ${KOMODO_CLIENT_VERSION}`);
+  });
+
+  it("distinguishes the client dependency from the tested Core and Periphery versions", async () => {
+    const compatibility = normalizedVisibleText((await readRoute("/getting-started/compatibility/")).document);
+    expect(compatibility).toContain(`komodo_client ${KOMODO_CLIENT_VERSION}`);
+    expect(compatibility).toContain(`Komodo Core ${CORE_FIXTURE_VERSION}`);
     const faq = normalizedVisibleText((await readRoute("/guides/faq/")).document);
-    expect(faq).toContain(`Komodo Core ${KOMODO_CLIENT_VERSION}`);
+    expect(faq).toContain(`Komodo Core ${CORE_FIXTURE_VERSION} with Periphery ${CORE_FIXTURE_VERSION}`);
+    const troubleshooting = normalizedVisibleText((await readRoute("/guides/troubleshooting/")).document);
+    expect(troubleshooting).toContain(`komodo_client ${KOMODO_CLIENT_VERSION}`);
+    expect(troubleshooting).toContain(`fixtures represent Komodo Core ${CORE_FIXTURE_VERSION}`);
   });
 });
 

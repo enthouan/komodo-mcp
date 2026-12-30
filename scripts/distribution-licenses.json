@@ -1,45 +1,11 @@
 [
   {
     "crates": [
-      "asn1-rs-impl-0.2.0"
-    ],
-    "repository": "rusticata/asn1-rs",
-    "revision": "a20e5f7319c896737ad0f2557037817b91ad854f",
-    "files": [
-      {
-        "path": "LICENSE-APACHE",
-        "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
-      },
-      {
-        "path": "LICENSE-MIT",
-        "sha256": "a5c61b93b6ee1d104af9920cf020ff3c7efe818e31fe562c72261847a728f513"
-      }
-    ]
-  },
-  {
-    "crates": [
       "async_timing_util-1.1.0"
     ],
     "repository": "mbecker20/async_timing_util",
     "revision": "ea5fbda76436210eac62d138a3b36f6a14414e37",
     "files": []
-  },
-  {
-    "crates": [
-      "base64urlsafedata-0.5.5",
-      "webauthn-attestation-ca-0.5.5",
-      "webauthn-rs-0.5.5",
-      "webauthn-rs-core-0.5.5",
-      "webauthn-rs-proto-0.5.5"
-    ],
-    "repository": "kanidm/webauthn-rs",
-    "revision": "d2c10d53ca5ef033d37ee6462e936e9eb72ad98c",
-    "files": [
-      {
-        "path": "LICENSE.md",
-        "sha256": "32ee9dbf6196874fc9d406c54a888a6c4cbb9aa4a7f35b46befeaff43a78fe85"
-      }
-    ]
   },
   {
     "crates": [
@@ -110,10 +76,10 @@
   },
   {
     "crates": [
-      "komodo_client-2.3.2"
+      "komodo_client-2.4.0"
     ],
     "repository": "moghtech/komodo",
-    "revision": "00091b93c7552568f5fc01a3628c4cad41e4943c",
+    "revision": "ab7b5ea0194bda0010e6173b2749c290d8426242",
     "files": [
       {
         "path": "LICENSE",
@@ -123,10 +89,11 @@
   },
   {
     "crates": [
-      "mogh_auth_client-1.7.0"
+      "mogh_auth_client-12.1.0",
+      "mogh_pki-4.2.1"
     ],
     "repository": "moghtech/lib",
-    "revision": "5950bbfc3b76bded9fa660b48c60ef0803d7be1e",
+    "revision": "8996d551877d6f7f587bc85ee8ab81aaa5663b7e",
     "files": [
       {
         "path": "LICENSE",
@@ -136,10 +103,12 @@
   },
   {
     "crates": [
-      "mogh_error-1.1.0"
+      "mogh_error-2.0.1",
+      "mogh_resolver-2.0.1",
+      "mogh_resolver_derive-2.0.1"
     ],
     "repository": "moghtech/lib",
-    "revision": "4e6046b2bd7d8418c4d84babff54a11a819ad1fc",
+    "revision": "9a2e792b7060647651c30d4c0bc4b5557996de9d",
     "files": [
       {
         "path": "LICENSE",
@@ -149,11 +118,23 @@
   },
   {
     "crates": [
-      "mogh_resolver-1.0.1",
-      "mogh_resolver_derive-1.0.1"
+      "mogh_logger-2.1.0"
     ],
     "repository": "moghtech/lib",
-    "revision": "888b61eaf62ee81d7893185640c8281518823217",
+    "revision": "0f9afa36fd263368ccdac39cdeb3c5bff48341ff",
+    "files": [
+      {
+        "path": "LICENSE",
+        "sha256": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85"
+      }
+    ]
+  },
+  {
+    "crates": [
+      "mogh_secret_file-2.0.0"
+    ],
+    "repository": "moghtech/lib",
+    "revision": "c9def1ed1badc7eab7c03df0f7a0c6ad9bc1be61",
     "files": [
       {
         "path": "LICENSE",
@@ -212,23 +193,6 @@
   },
   {
     "crates": [
-      "typeshare-1.0.5"
-    ],
-    "repository": "1Password/typeshare",
-    "revision": "ecc5324408a67499a91c82f4b3e8b2fc1d756f0d",
-    "files": [
-      {
-        "path": "LICENSE-APACHE",
-        "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
-      },
-      {
-        "path": "LICENSE-MIT",
-        "sha256": "1c7cf76689c837a68ed8d704994e52a0f2940c087958f860d17f3186afbdcc0c"
-      }
-    ]
-  },
-  {
-    "crates": [
       "typeshare-annotation-1.0.5"
     ],
     "repository": "1Password/typeshare",
@@ -254,6 +218,19 @@
       {
         "path": "LICENSE",
         "sha256": "ed60d479b8fd1f64e9cbc3de449a16a53ac1b3d1b6aeb9bf9d190a8e93061b44"
+      }
+    ]
+  },
+  {
+    "crates": [
+      "webauthn-rs-proto-0.6.3"
+    ],
+    "repository": "kanidm/webauthn-rs",
+    "revision": "39b46e4a632bccd29b45b12e3aaa28cecbd85c01",
+    "files": [
+      {
+        "path": "LICENSE.md",
+        "sha256": "32ee9dbf6196874fc9d406c54a888a6c4cbb9aa4a7f35b46befeaff43a78fe85"
       }
     ]
   }

@@ -601,7 +601,10 @@ pub async fn apply(
     if patch != entry.prepared {
         return Err(AppError::new(ErrorKind::StalePreview, OP, None));
     }
-    let after = after(&p, &patch);
+    let mut after = after(&p, &patch);
+    if matches!(p, Parent::Procedure(_)) && client.core_2_3_2() {
+        crate::procedures::omit_unset_stack_overrides(&mut after);
+    }
     let mut r = entry.result;
     r.preview_id = None;
     if r.changes.is_empty() {

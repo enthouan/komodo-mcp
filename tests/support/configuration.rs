@@ -81,6 +81,7 @@ pub const SWARM: &str = "000000000000000000000009";
 pub const REPO: &str = "00000000000000000000000a";
 pub const BUILD: &str = "00000000000000000000000b";
 pub struct Data {
+    pub version: &'static str,
     pub scaling: Option<scaling::ScaleData>,
     pub stack: Value,
     pub created: BTreeMap<String, Value>,
@@ -135,9 +136,20 @@ impl Core {
             json!("TOKEN=[[DEPLOY_SECRET_REFERENCE]]\nPRIVATE=deployment-private-environment");
         deployment["config"]["image_registry_account"] =
             json!("private-registry-account-reference");
-        let deployment =
+        let mut deployment =
             serde_json::to_value(serde_json::from_value::<Deployment>(deployment).unwrap())
                 .unwrap();
+        // Keep the 2.3.2 wire shape even when the SDK adds or drops fields.
+        deployment["config"]
+            .as_object_mut()
+            .unwrap()
+            .remove("send_unhealthy_alerts");
+        let mut detail = Family::Server.detail();
+        let mut server =
+            serde_json::to_value(serde_json::from_value::<Server>(detail.clone()).unwrap())
+                .unwrap();
+        server["config"]["passkey"] = detail["config"]["passkey"].take();
+        server["info"] = detail["info"].take();
         let build = serde_json::to_value(Build {
             id: BUILD.into(),
             name: "fixture-build".into(),
@@ -157,6 +169,7 @@ impl Core {
         })
         .unwrap();
         let data = Arc::new(Mutex::new(Data {
+            version: "2.3.2",
             scaling: None,
             stack,
             created: BTreeMap::new(),
@@ -164,10 +177,7 @@ impl Core {
             created_deployments: BTreeMap::new(),
             observed_deployment_image: "busybox:1.36.1".into(),
             build,
-            server: serde_json::to_value(
-                serde_json::from_value::<Server>(Family::Server.detail()).unwrap(),
-            )
-            .unwrap(),
+            server,
             created_servers: BTreeMap::new(),
             post_write_read_status: None,
             deletion_enabled: false,
@@ -229,6 +239,9 @@ impl Core {
             d.stack =
                 serde_json::to_value(serde_json::from_value::<Stack>(d.stack.clone()).unwrap())
                     .unwrap();
+            for field in ["force_recreate", "send_unhealthy_alerts"] {
+                d.stack["config"].as_object_mut().unwrap().remove(field);
+            }
             d.stack["config"]["project_name"] = json!("desired-project");
             d.stack["info"]["deployed_project_name"] = json!("running-project");
             d.deployment["config"]["custom_name"] = json!("desired-deployment");
@@ -331,7 +344,7 @@ async fn read(
         return response;
     }
     if operation == "GetVersion" {
-        return Json(json!({"version":"2.3.2"})).into_response();
+        return Json(json!({"version":data.version})).into_response();
     }
     let raw = match operation {
         "ListStacks" | "GetStack" => std::iter::once(data.stack.clone())

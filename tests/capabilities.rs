@@ -241,6 +241,9 @@ impl Harness {
             stack: ID.into(),
             services: vec![],
             stop_time: None,
+            auto_pull: None,
+            force_recreate: None,
+            destroy_before_deploy: None,
         };
         let update: Update = serde_json::from_value(
             self.post("execute", json!({"type":"DeployStack","params":request}))
