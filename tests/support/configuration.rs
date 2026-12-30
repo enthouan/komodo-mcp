@@ -144,11 +144,12 @@ impl Core {
             .as_object_mut()
             .unwrap()
             .remove("send_unhealthy_alerts");
-        let mut server = serde_json::to_value(
-            serde_json::from_value::<Server>(Family::Server.detail()).unwrap(),
-        )
-        .unwrap();
-        server["config"]["passkey"] = Family::Server.detail()["config"]["passkey"].clone();
+        let mut detail = Family::Server.detail();
+        let mut server =
+            serde_json::to_value(serde_json::from_value::<Server>(detail.clone()).unwrap())
+                .unwrap();
+        server["config"]["passkey"] = detail["config"]["passkey"].take();
+        server["info"] = detail["info"].take();
         let build = serde_json::to_value(Build {
             id: BUILD.into(),
             name: "fixture-build".into(),

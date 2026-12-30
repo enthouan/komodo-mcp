@@ -434,7 +434,7 @@ async fn prepare(
                 if s.template {
                     return Err(AppError::new(ErrorKind::UnsupportedTarget, OP, None));
                 }
-                references = json!({"server":common::resource_baseline("server",&s),"public_key":s.info.public_key});
+                references = crate::server_configuration::baseline(&s);
                 s.id
             }
         });

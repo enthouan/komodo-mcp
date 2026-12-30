@@ -57,6 +57,11 @@ impl ResourceKind {
         if self == Self::Stack && fields.get("force_recreate") == Some(&Value::Bool(false)) {
             fields.remove("force_recreate");
         }
+        if self == Self::Server {
+            // The old SDK always serialized this field, even when empty.
+            // Its omission from Core's raw response must still fail comparison.
+            fields.entry("passkey").or_insert_with(|| json!(""));
+        }
     }
 
     fn core_name(self) -> &'static str {
@@ -242,7 +247,17 @@ fn signature(mut raw: Value, kind: ResourceKind) -> Result<Value, AppError> {
             json!({"deployed_name":raw["info"]["deployed_name"].as_str().ok_or_else(invalid)?})
         }
         ResourceKind::Server => {
-            json!({"public_key":raw["info"]["public_key"].as_str().ok_or_else(invalid)?})
+            // Only the attempted key is an observation. Keep all accepted
+            // trust, including both keys during a 2.4 rotation.
+            if !raw["info"]["public_key"].is_string() {
+                return Err(invalid());
+            }
+            let mut trust = raw["info"].take();
+            trust
+                .as_object_mut()
+                .ok_or_else(invalid)?
+                .remove("attempted_public_key");
+            trust
         }
     };
     let map = raw.as_object_mut().ok_or_else(invalid)?;
@@ -320,6 +335,18 @@ async fn select(client: &CoreClient, t: &Target) -> Result<Selected, AppError> {
     // Preserve complete raw configuration rather than filling omitted echoed
     // fields from SDK defaults during preview or acknowledgement verification.
     t.kind.project_config(client, &mut definition["config"]);
+    if t.kind == ResourceKind::Server && client.core_2_3_2() {
+        let info = definition["info"].as_object_mut().ok_or_else(invalid)?;
+        for key in [
+            "public_key_post_quantum",
+            "pending_public_key",
+            "pending_public_key_post_quantum",
+        ] {
+            if info.get(key).and_then(Value::as_str) == Some("") {
+                info.remove(key);
+            }
+        }
+    }
     if signature(raw_definition(client, t).await?, t.kind)? != definition {
         return Err(AppError {
             field: Some("definition"),
@@ -364,9 +391,7 @@ async fn select(client: &CoreClient, t: &Target) -> Result<Selected, AppError> {
         )
         .await
         {
-            Ok((_, r)) => {
-                json!({"resource":common::resource_baseline("server",&r),"public_key":r.info.public_key})
-            }
+            Ok((_, r)) => crate::server_configuration::baseline(&r),
             Err(e) if e.kind == ErrorKind::InvalidResponse => return Err(e),
             Err(e) => {
                 let v = json!({"kind":"server","id":server,"error":{"kind":e.kind,"operation":e.operation,"status":e.status}});

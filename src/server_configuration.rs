@@ -257,7 +257,7 @@ pub(crate) fn require_connection_operate(
     }
     Ok(())
 }
-fn baseline(v: &inventory::StoredServer) -> Value {
+pub(crate) fn baseline(v: &inventory::StoredServer) -> Value {
     // Bind all accepted keys, including both sides of an in-progress rotation.
     // An attempted key is only an observation.
     json!({
