@@ -377,6 +377,9 @@ describe("canonical documentation sources", () => {
   });
 
   it("distinguishes the client dependency from the tested Core and Periphery versions", async () => {
+    const compatibility = normalizedVisibleText((await readRoute("/getting-started/compatibility/")).document);
+    expect(compatibility).toContain(`komodo_client ${KOMODO_CLIENT_VERSION}`);
+    expect(compatibility).toContain(`Komodo Core ${CORE_FIXTURE_VERSION}`);
     const faq = normalizedVisibleText((await readRoute("/guides/faq/")).document);
     expect(faq).toContain(`Komodo Core ${CORE_FIXTURE_VERSION} with Periphery ${CORE_FIXTURE_VERSION}`);
     const troubleshooting = normalizedVisibleText((await readRoute("/guides/troubleshooting/")).document);

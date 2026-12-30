@@ -13,8 +13,9 @@ synthetic Rust scenarios and runner safety tests; it does not start Docker/Core.
 
 `compose.json` is secret-free. The runner substitutes random database/admin/JWT
 credentials and an invocation-specific ownership label into a private temporary
-file. Core and Periphery are pinned to **2.3.2**, matching `komodo_client`; their
-runtime versions must match before provisioning test workloads. Mongo **7.0.16**
+file. The fixture pins Core and Periphery to **2.3.2** independently of the
+`komodo_client` dependency. The runner checks both runtime versions against
+that pin before provisioning test workloads. Mongo **7.0.16**
 and Docker **27.5.1-dind** provide disposable persistence/runtime only. The nested
 daemon is privileged, with private named volumes and no host Docker socket/binds.
 The only published endpoint is Core on an ephemeral loopback port.
