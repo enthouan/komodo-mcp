@@ -1,5 +1,5 @@
-//! Deterministic owned Core wire fixture. Parser/timezone versions and algorithm
-//! match Core 2.3.2; production MCP does not parse schedules. Live coverage is #93.
+//! Fixed-clock examples of Core 2.3.2 scheduling with a newer test parser.
+//! Production MCP delegates parsing to Core. Live coverage is #93.
 use crate::support::{
     KEY, SECRET,
     operations::{Request, Task},
@@ -122,6 +122,8 @@ pub fn occurrence(
     let cron = CronParser::builder()
         .seconds(Seconds::Required)
         .dom_and_dow(true)
+        // Core's croner 3 accepts a starting value with a step, e.g. 5/5.
+        .sloppy_ranges(true)
         .build()
         .parse(&expression)
         .map_err(|e| format!("Invalid CRON schedule: {e}"))?;
