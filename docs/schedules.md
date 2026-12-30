@@ -121,9 +121,11 @@ MCP runs no background schedule executor.
 
 ## Verification
 
-Deterministic production-stdio fixtures use the same pinned `croner` 3.0.1,
-`english-to-cron` 0.1.7, `chrono` 0.4.45 and `chrono-tz` 0.10.4 versions as Core
-2.3.2, with a fixed **fixture Core** clock. These are development dependencies.
+Production MCP leaves parsing and next-run calculation to Core. The fixed-clock
+stdio fixture uses `croner` 5.1.2 with required seconds, combined day-of-month
+and day-of-week constraints, and step syntax such as `5/5` enabled to match
+Core 2.3.2's `croner` 3.0.1. The fixture checks specific examples. Invalid
+expressions and daylight-saving transitions can differ between parser versions.
 Tests cover both owner types, before/after US spring and autumn DST offsets,
 explicit/inherited zones, English, invalid expressions/timezones, enable/update/
 disable/clear, private-parent preservation, denial/staleness, uncertain saves and
