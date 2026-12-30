@@ -10,12 +10,13 @@ deployment environment for Docker Hub.
 | `ghcr.io/enthouan/komodo-mcp:v1.0.0` | Primary release image verified in #51 |
 | `ghcr.io/enthouan/komodo-mcp:1.0.0` and `docker.io/enthouan/komodo-mcp:1.0.0` | Exact stable aliases for the same verified release index |
 | `docker.io/enthouan/komodo-mcp@sha256:…` | The tested image for Docker stdio and Compose HTTP |
-| `docker.io/enthouan/komodo-mcp:sha256-<index hex>.evidence` | Source and image SBOMs and signed provenance for the index |
+| Docker Hub OCI referrer attached to the index digest | Source and image SBOMs and signed provenance, discoverable without an extra Hub tag |
+| `ghcr.io/enthouan/komodo-mcp:sha256-<index hex>.evidence` | Durable GHCR copy of the same signed evidence |
 | `latest` on both registries | The published main build with commit-specific source and build instructions |
 
 ## Enable the writer
 
-1. Sign in to Docker Hub as the owner of `enthouan`. Create or confirm the public `komodo-mcp` repository and check the namespace and repository name in its settings. Confirm the public [repository metadata](https://hub.docker.com/v2/namespaces/enthouan/repositories/komodo-mcp) independently while signed out. It returned HTTP 404 at the pre-cut inspection. To enforce the version-pin policy in Hub, select **Specific tags are immutable** and match version and evidence tags with `^([0-9]+[.][0-9]+[.][0-9]+([-_].*)?|sha256-[0-9a-f]{64}[.]evidence)$`. Keep `latest` mutable. [Docker Hub tag settings](https://docs.docker.com/docker-hub/repos/manage/hub-images/immutable-tags/)
+1. Sign in to Docker Hub as the owner of `enthouan`. Create or confirm the public `komodo-mcp` repository and check the namespace and repository name in its settings. Confirm the public [repository metadata](https://hub.docker.com/v2/namespaces/enthouan/repositories/komodo-mcp) independently while signed out. To enforce the version-pin policy in Hub, select **Specific tags are immutable** and match version tags with `^[0-9]+[.][0-9]+[.][0-9]+([-_].*)?$`. Keep `latest` mutable. [Docker Hub tag settings](https://docs.docker.com/docker-hub/repos/manage/hub-images/immutable-tags/)
 2. Create a dedicated Docker Hub publishing token with repository Read and Write. Exclude Delete and unrelated access. Use repository-scoped access where available. For a personal namespace, a dedicated collaborator granted access only to this repository limits the reach of its personal access token. Enter the token privately in the `DOCKERHUB_TOKEN` secret of the `dockerhub` GitHub environment. Set the environment variable `DOCKERHUB_USERNAME` to the collaborator login when using one. It defaults to the namespace owner, `enthouan`; a personal token inherits its account's repository access within its selected permissions. [Docker token settings](https://docs.docker.com/security/access-tokens/personal-access-tokens/).
 3. In the upstream repository's [environment settings](https://github.com/enthouan/komodo-mcp/settings/environments), confirm the `dockerhub` branch restriction to protected `main`, disabled administrator bypass and the existing required reviewer. Check the live protection against [the repository policy](../maintenance.md). **Keep the reviewer until the authorized cutover below.** Leave `DOCKERHUB_ALLOW_MANUAL_RECOVERY` unset. Verify that no repository or organization variable supplies it and that no higher-scope secret supplies the Hub token.
 4. Check that the GHCR package is public and grants this repository's Actions token write access. Reserve `latest` for the reviewed writers. GitHub serializes both alias writers through read-back, and registry writes have no cross-client compare-and-swap. Before enabling the main publisher, inspect any pending Docker Hub deployments and drain or reject any older writers that still carry the stable-release `latest` policy.
@@ -119,7 +120,7 @@ so the signatures and artifacts belong to the same attempt.
 | Observed state | What happens |
 | --- | --- |
 | GHCR already serves the signed revision | Reuse the index, signed source hash, evidence manifest and both original invocations, even after Actions retention. The read-only Hub preview verifies the graph and evidence. Complete parity skips deployment and all registry writes. |
-| Hub image, alias or evidence is incomplete | The protected `latest` job reconciles the verified GHCR inputs under the active environment rules. Matching indexes with a missing evidence tag still need repair. |
+| Hub image, alias or evidence is incomplete | The protected `latest` job reconciles the verified GHCR inputs under the active environment rules. Matching indexes with a missing evidence referrer still need repair. |
 | GHCR needs promotion | Verify the retained main OCI attempt and the exact native bundle identified by its receipt. Reuse the signed, tested index. |
 | A required artifact is absent or expired | Select the newest usable signed native attempt for this SHA, or dispatch Native distribution. Its successful recovery completion continues with the exact run ID and attempt. Container distribution exercises both Linux platforms over both transports and triggers promotion. |
 | Another build is running | Follow that build's completion. Retry the same request if it fails. Duplicate requests queue per revision. Conflicting identities, unverifiable signatures and inconclusive reads require investigation. |
@@ -170,13 +171,42 @@ Require both outputs to match the expected revision and index, and compare
 source subject hash and both signed invocation URLs across registries.
 
 ```sh
-for registry in ghcr.io docker.io; do
-  python3 scripts/public_evidence.py --main --registry "$registry/enthouan/komodo-mcp" \
-    --revision "$revision" --version "$version" --index-digest "$digest"
-done
+(
+  verification_status=0
+  for registry in ghcr.io docker.io; do
+    python3 scripts/public_evidence.py --main --registry "$registry/enthouan/komodo-mcp" \
+      --revision "$revision" --version "$version" --index-digest "$digest" || {
+        printf 'Verification failed for %s\n' "$registry" >&2
+        verification_status=1
+      }
+  done
+  exit "$verification_status"
+)
 ```
 
 Each command reads `latest`, the index and both platform manifests anonymously, verifies the signed native and OCI evidence and rechecks the alias. Record both platform digests, the matching evidence manifest digest, the two signing invocations, and the GHCR promotion and Hub preview/writer URLs. If GHCR advances during verification, start again with its new published digest.
+
+### Retire legacy Docker Hub evidence tags
+
+The Hub writer publishes only image tags. It copies the signed evidence by digest and
+requires Docker Hub's [OCI Referrers API](https://github.com/opencontainers/distribution-spec/blob/main/spec.md#listing-referrers)
+to identify it by the image index. The GHCR evidence tag remains in use. Run the updated
+verifier for earlier main builds, since older checkouts read the Hub tag directly.
+
+1. Wait for the updated publisher to verify a main build. Check for older queued writers.
+   Inventory only Hub tags matching `^sha256-[0-9a-f]{64}[.]evidence$`. Record each tag's
+   manifest digest and the image index digest encoded in its name.
+2. For each index, run the two commands above with `--main-by-digest` in place of
+   `--main` and the original commit, version and index digest. Require identical results
+   and a `manifest_digest` matching the Hub tag. Retain the files with `--output` in
+   separate, new directories. Stop on a missing, ambiguous or conflicting referrer.
+3. With explicit owner approval, recheck the tag digest and remove only that tag in
+   [Docker Hub Tags](https://hub.docker.com/repository/docker/enthouan/komodo-mcp/tags).
+   Start with one old build. Leave image manifests, referrers, `latest`, versions and GHCR
+   intact. Keep deletion permission out of the publisher.
+4. Confirm the tag is gone and repeat the digest checks before continuing. If discovery
+   or verification fails, stop and preserve the GHCR copy and recorded identities for
+   recovery. Recheck both current `latest` aliases with `--main` after cleanup.
 
 ### Retry the main copy
 
@@ -228,7 +258,7 @@ python3 scripts/release.py dockerhub --version "$version" --commit "$revision" \
 ```
 
 Inspect the preview log. It identifies the annotated tag object on main, release, current
-Hub digests, platform and referrer digests and proposed writes. It requires zero uploaded GitHub assets and checks both automatic source downloads against the release commit, reads the evidence tag derived from the index digest and verifies both inventories and both signed provenance bundles against the GHCR graph. A reader streams the
+Hub digests, platform and referrer digests and proposed writes. It requires zero uploaded GitHub assets and checks both automatic source downloads against the release commit, reads the GHCR evidence tag derived from the index digest and verifies both inventories and both signed provenance bundles against the GHCR graph. A reader streams the
 configurations and layers and verifies their sizes and digests with anonymous registry access.
 The [pinned registry client](https://github.com/regclient/regclient/releases/tag/v0.11.7)
 discovers additional OCI referrers. GitHub access for release metadata and proof verification
@@ -238,14 +268,14 @@ For authorized recovery, open the manual publication window and add `--authorize
 to the same command. Review that run's preview before approving its deployment.
 Close the window even if publication fails.
 The writer rechecks the original annotated tag, published release and source evidence,
-then recursively copies the tested image by digest with `--referrers`. It copies the evidence manifest by digest to its matching evidence tag and verifies both signed bundles against Hub's anonymously read graph. Both registries carry the original build's bytes. Record the mirror result separately from the primary receipt.
+then recursively copies the tested image by digest with `--referrers`. If necessary it copies the evidence separately to the same manifest digest on Hub. It checks that exactly one Komodo evidence referrer matches the GHCR manifest and verifies both signed bundles against Hub's anonymously read graph. Both registries carry the original build's bytes. Record the mirror result separately from the primary receipt.
 
 | Observed result | Recovery |
 | --- | --- |
 | Exact tag and evidence already match | Record the anonymous verification result. A complete matching retry performs zero registry writes. |
-| Version or evidence tag absent, or matching version has confirmed missing content | Preview the original inputs and rerun the protected copy. |
+| Version tag or evidence referrer absent, or matching version has confirmed missing content | Preview the original inputs and rerun the protected copy. |
 | Lost response | Inspect read-back of the immutable tag, graph and evidence. A retry starts with the observed state. |
-| Conflicting version or evidence tag, digest mismatch or inconclusive read | Investigate the reported identities and credentials. Preserve the existing tags. |
+| Conflicting version, ambiguous evidence, digest mismatch or inconclusive read | Investigate the reported identities and credentials. Preserve the existing tags. |
 
 ## Rehearse with a candidate
 

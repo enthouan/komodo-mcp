@@ -37,7 +37,13 @@ The optional `--source` argument verifies a separately obtained internal build-i
 
 ## Where the signatures and inventories live
 
-The publisher attaches an OCI artifact to the image index. Its tag is `sha256-<64 hex digits of the index>.evidence` in the same repository as the image. For example, its GHCR reference is `ghcr.io/enthouan/komodo-mcp:sha256-<index hex>.evidence`. The verifier reads that tag, compares its subject to the exact index bytes and checks every file against the manifest descriptors. The four files in the output directory are:
+The publisher attaches a single OCI artifact containing four files to the image index.
+On GHCR, the verifier reads `ghcr.io/enthouan/komodo-mcp:sha256-<index hex>.evidence`.
+On Docker Hub, it finds the same manifest by asking for the index's OCI referrers and
+selecting the unique `application/vnd.komodo-mcp.release-evidence.v1+json` artifact.
+This keeps the Docker Hub tag list for runnable images. The verifier checks the
+manifest digest and size from the referrer, the exact index it describes and every
+file against its descriptor. The four files in the output directory are listed below.
 
 | File | What it covers |
 | --- | --- |
@@ -50,6 +56,6 @@ The verifier uses `gh attestation verify` on each inventory and its bundle. It r
 
 ## Maintainer verification and recovery
 
-The candidate workflows retain their unsigned input and signed output as separate Actions artifacts. The authorized publisher checks the immutable artifact identities and signatures, publishes the tested image by digest and records the source input and evidence manifest identities in the publication receipt. Use `scripts/release.py verify` with that receipt for independent read-back, including zero uploaded assets and both automatic downloads' embedded commit identities. A matching retry reuses already published evidence. A conflicting immutable evidence tag stops publication for inspection. The signed public files remain available in the registry when the workflow artifacts expire. Historical releases use their original receipts and asset sets. [Release procedure](https://github.com/enthouan/komodo-mcp/blob/main/.agents/skills/komodo-mcp-release/SKILL.md)
+The candidate workflows retain their unsigned input and signed output as separate Actions artifacts. The authorized publisher checks the immutable artifact identities and signatures, publishes the tested image by digest and records the source input and evidence manifest identities in the publication receipt. Use `scripts/release.py verify` with that receipt for independent read-back, including zero uploaded assets and both automatic downloads' embedded commit identities. A matching retry reuses already published evidence. A conflicting GHCR evidence tag or conflicting Docker Hub referrer stops publication for inspection. The signed public files remain available in the registry when the workflow artifacts expire. Historical releases use their original receipts and asset sets. [Release procedure](https://github.com/enthouan/komodo-mcp/blob/main/.agents/skills/komodo-mcp-release/SKILL.md)
 
 See the [Docker Hub runbook](releases/dockerhub.md#verify-published-main) for the independent check of a published main build at `latest`.
