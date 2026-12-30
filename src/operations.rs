@@ -489,6 +489,10 @@ pub async fn stack_operation(
                     stack: id,
                     services,
                     stop_time: None,
+                    // Leave the saved Stack policy in control of this run.
+                    auto_pull: None,
+                    force_recreate: None,
+                    destroy_before_deploy: None,
                 },
             )
             .await

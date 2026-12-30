@@ -37,6 +37,27 @@ async fn preview(s: &Session, input: &Value) -> Value {
 }
 
 #[tokio::test]
+async fn core_2_4_requires_the_new_stack_fields_and_binds_changes_without_deleting() {
+    let core = Core::start_deletion().await;
+    core.data.lock().unwrap().version = "2.4.0";
+    let (process, s) = Process::start_profile(&core.address, true, true).await;
+    let request = input("stack", STACK);
+    let missing = call(&s, "preview_resource_delete", request.clone()).await;
+    assert_eq!(missing.structured_content.unwrap()["kind"], "stale_preview");
+    {
+        let mut d = core.data.lock().unwrap();
+        d.stack["config"]["force_recreate"] = json!(false);
+        d.stack["config"]["send_unhealthy_alerts"] = json!(true);
+    }
+    let p = preview(&s, &request).await;
+    core.data.lock().unwrap().stack["config"]["force_recreate"] = json!(true);
+    let changed = call(&s, "apply_resource_delete", apply(&request, &p)).await;
+    assert_eq!(changed.structured_content.unwrap()["kind"], "stale_preview");
+    assert!(core.writes().is_empty());
+    process.finish(s).await;
+}
+
+#[tokio::test]
 async fn stack_and_deployment_delete_use_deployed_identity_and_keep_removal_separate_from_fresh_cleanup()
  {
     for (kind, id, count) in [("stack", STACK, 2), ("deployment", DEPLOYMENT, 1)] {

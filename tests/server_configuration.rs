@@ -267,7 +267,13 @@ async fn omission_empty_values_false_and_raw_private_staleness_have_distinct_zer
             expected
         );
     }
-    for field in ["passkey", "public_key"] {
+    for field in [
+        "passkey",
+        "public_key",
+        "public_key_post_quantum",
+        "pending_public_key",
+        "pending_public_key_post_quantum",
+    ] {
         let input = args(json!({"region":"changed"}));
         let p = preview(&s, &input).await;
         let count = core.writes().len();

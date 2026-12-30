@@ -40,6 +40,25 @@ pub enum ResourceKind {
     Server,
 }
 impl ResourceKind {
+    /// Compare typed data with Core's actual wire format. Never fill in a
+    /// missing field on a raw read or hide an explicit non-default override.
+    pub(crate) fn project_config(self, client: &CoreClient, config: &mut Value) {
+        if !client.core_2_3_2() {
+            return;
+        }
+        let Some(fields) = config.as_object_mut() else {
+            return;
+        };
+        if matches!(self, Self::Stack | Self::Deployment)
+            && fields.get("send_unhealthy_alerts") == Some(&Value::Bool(true))
+        {
+            fields.remove("send_unhealthy_alerts");
+        }
+        if self == Self::Stack && fields.get("force_recreate") == Some(&Value::Bool(false)) {
+            fields.remove("force_recreate");
+        }
+    }
+
     fn core_name(self) -> &'static str {
         match self {
             Self::Stack => "Stack",
@@ -263,7 +282,7 @@ async fn select(client: &CoreClient, t: &Target) -> Result<Selected, AppError> {
         id: Some(t.id.clone()),
         name: None,
     };
-    let (name, definition, state, runtime_name, server, swarm) = match t.kind {
+    let (name, mut definition, state, runtime_name, server, swarm) = match t.kind {
         ResourceKind::Stack => {
             let (list, r) = inventory::resolve_stack(client, input).await?;
             (
@@ -300,6 +319,7 @@ async fn select(client: &CoreClient, t: &Target) -> Result<Selected, AppError> {
     };
     // Preserve complete raw configuration rather than filling omitted echoed
     // fields from SDK defaults during preview or acknowledgement verification.
+    t.kind.project_config(client, &mut definition["config"]);
     if signature(raw_definition(client, t).await?, t.kind)? != definition {
         return Err(AppError {
             field: Some("definition"),

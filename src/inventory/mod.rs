@@ -19,15 +19,15 @@ use komodo_client::{
         deployment::{Deployment, DeploymentListItem, DeploymentState as CoreDeploymentState},
         procedure::{Procedure, ProcedureListItem},
         repo::{Repo, RepoListItem},
-        resource::ResourceListItem,
-        server::{Server, ServerListItem, ServerState as CoreServerState},
+        resource::{Resource, ResourceListItem},
+        server::{ServerConfig, ServerInfo, ServerListItem, ServerState as CoreServerState},
         stack::{Stack, StackListItem, StackState as CoreStackState},
         swarm::{Swarm, SwarmListItem},
         sync::{ResourceSync, ResourceSyncListItem},
     },
 };
 use rmcp::model::{CallToolResult, JsonObject};
-use serde::{Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::{
@@ -535,24 +535,41 @@ pub async fn get_server(client: &CoreClient, input: DetailInput) -> Result<Serve
     let (summary, full) = resolve_server(client, input).await?;
     Ok(ServerDetail {
         summary: server_summary(summary),
-        enabled: full.config.enabled,
+        enabled: full.config.settings.enabled,
     })
+}
+
+// The 2.4 SDK dropped Core 2.3.2's passkey. Keep it in private comparison
+// snapshots only. Server projections and partial writes use the SDK settings.
+pub(crate) type StoredServer = Resource<StoredServerConfig, ServerInfo>;
+
+#[derive(Default, Deserialize, Serialize)]
+pub(crate) struct StoredServerConfig {
+    #[serde(flatten)]
+    pub(crate) settings: ServerConfig,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::configuration::present"
+    )]
+    passkey: Option<String>,
 }
 
 pub(crate) async fn resolve_server(
     client: &CoreClient,
     input: DetailInput,
-) -> Result<(ServerListItem, Server), AppError> {
+) -> Result<(ServerListItem, StoredServer), AppError> {
     let selector = input.validate("GetServer")?;
     let summary = resolve(client, &selector, "ListServers", |search, page, limit| {
         servers(client, search, page, limit)
     })
     .await?;
-    let full = client
-        .read(GetServer {
+    let raw = client
+        .read_references(GetServer {
             server: summary.id.clone(),
         })
         .await?;
+    let full: StoredServer = serde_json::from_value(raw).map_err(|_| invalid("GetServer"))?;
     check_identity(&summary, &full.id, &full.name, full.template, "GetServer")?;
     Ok((summary, full))
 }

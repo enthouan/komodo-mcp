@@ -534,7 +534,7 @@ async fn selected_resource(client: &CoreClient, t: &Target) -> Result<Value, App
         id: Some(t.id.clone()),
         name: None,
     };
-    let typed = match t.kind {
+    let mut typed = match t.kind {
         ResourceKind::Stack => resource_signature(
             serde_json::to_value(inventory::resolve_stack(client, s).await?.1).expect("resource"),
         )?,
@@ -546,6 +546,7 @@ async fn selected_resource(client: &CoreClient, t: &Target) -> Result<Value, App
             serde_json::to_value(inventory::resolve_server(client, s).await?.1).expect("resource"),
         )?,
     };
+    t.kind.project_config(client, &mut typed["config"]);
     let raw = resource_signature(raw_resource(client, t).await?)?;
     if typed != raw {
         return Err(stale());

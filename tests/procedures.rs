@@ -59,6 +59,29 @@ async fn finish(p: Process, s: Session, c: &Core) {
 }
 
 #[tokio::test]
+async fn deploy_stack_step_preserves_core_2_3_2_defaults_and_verifies_the_saved_definition() {
+    let c = Core::start().await;
+    let (p, s) = Process::start_profile(&c.address, true, true).await;
+    let stack = support::inventory::Family::Stack.detail()["_id"]["$oid"].clone();
+    let input = edit(json!({"stages":[{
+        "name":"deploy","enabled":true,
+        "executions":[{"enabled":true,"execution":{"kind":"deploy_stack","resource_id":stack}}]
+    }]}));
+    let preview = data(call(&s, "preview_procedure_update", input.clone()).await);
+    let saved = data(call(&s, "apply_procedure_update", apply(&input, &preview)).await);
+    assert_eq!(saved["outcome"], "saved");
+    assert_eq!(saved["saved_configuration_verified"], true);
+    let writes = c.requests("write");
+    assert_eq!(writes.len(), 1);
+    assert_eq!(
+        writes[0].params["config"]["stages"][0]["executions"][0]["execution"],
+        json!({"type":"DeployStack","params":{"stack":stack,"services":[],"stop_time":null}})
+    );
+    assert!(c.requests("execute").is_empty());
+    finish(p, s, &c).await;
+}
+
+#[tokio::test]
 async fn all_profiles_guard_discovery_direct_dispatch_and_existing_execution_effects_before_io() {
     for operate in [false, true] {
         for edit_grant in [false, true] {

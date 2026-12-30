@@ -180,13 +180,17 @@ fn require_operate(client: &CoreClient) -> Result<(), AppError> {
     Ok(())
 }
 fn raw_baseline(
+    client: &CoreClient,
     raw: &Value,
     expected_id: &str,
     name: &str,
     config: &impl Serialize,
     op: &'static str,
 ) -> Result<Value, AppError> {
-    let typed = serde_json::to_value(config).expect("typed config");
+    let mut typed = serde_json::to_value(config).expect("typed config");
+    if op == "GetDeployment" {
+        crate::deletion::ResourceKind::Deployment.project_config(client, &mut typed);
+    }
     if raw["_id"]["$oid"] != expected_id
         || raw["name"] != name
         || raw["template"] != false
@@ -212,7 +216,7 @@ async fn managed(client: &CoreClient, input: DetailInput) -> Result<Managed, App
             deployment: d.id.clone(),
         })
         .await?;
-    let mut baseline = raw_baseline(&raw, &d.id, &d.name, &d.config, "GetDeployment")?;
+    let mut baseline = raw_baseline(&c, &raw, &d.id, &d.name, &d.config, "GetDeployment")?;
     let deployed_name = raw["info"]["deployed_name"]
         .as_str()
         .ok_or_else(|| response("GetDeployment"))?;
@@ -234,6 +238,7 @@ async fn managed(client: &CoreClient, input: DetailInput) -> Result<Managed, App
         })
         .await?;
     let mut refs = vec![raw_baseline(
+        &c,
         &raw_swarm,
         &swarm.id,
         &swarm.name,
@@ -251,6 +256,7 @@ async fn managed(client: &CoreClient, input: DetailInput) -> Result<Managed, App
             })
             .await?;
         refs.push(raw_baseline(
+            &c,
             &raw_build,
             &build.id,
             &build.name,

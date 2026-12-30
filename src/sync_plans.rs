@@ -355,9 +355,7 @@ fn snapshot(
     let info = &raw["info"];
     let mut gaps = vec![];
     let mut complete = true;
-    let expected =
-        serde_json::to_value(komodo_client::entities::sync::ResourceSyncConfig::default())
-            .expect("config");
+    let expected = crate::resource_syncs::expected_config(client, &Default::default());
     if expected
         .as_object()
         .expect("object")
