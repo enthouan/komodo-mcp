@@ -7,20 +7,20 @@ package, protocol, transport and service versions for each workflow. Compare the
 MCP tools and their grants with the [Komodo API](../v0-9-0-api-coverage.md)
 and the [official `km` CLI](../v0-9-0-cli-coverage.md).
 
-The Rust dependency and synthetic HTTP fixtures target Komodo Core 2.3.2.
-The fixtures exercise scoped non-admin reads and Core's permission errors.
-Running Core instances report their version through `GetVersion`. On Linux
-x86-64, the build from `e8432d39` reported `0.8.0` and completed container
+The [Cargo manifest](../../Cargo.toml) pins `komodo_client` 2.4.0. The synthetic
+HTTP fixtures model Komodo Core 2.3.2 and exercise scoped non-admin reads and
+Core's permission errors. At startup, the server uses the 2.3.2 wire format
+only when Core's `GetVersion` reports that exact version.
+
+On Linux x86-64, the build from `e8432d39` reported `0.8.0` and completed container
 diagnostics, configuration preview/apply and interrupted Deployment recovery against Core
 and Periphery 2.3.2 over native stdio and authenticated Streamable HTTP.
 [Disposable regression evidence](../releases/v0.9.0/disposable-regression.md)
 
-No optional `komodo_client` features are enabled. Its mandatory dependencies
-enable reqwest's `json`, `stream`, `form`, `query`, and `rustls` features, plus
-upstream's other mandatory dependencies. The direct reqwest requirement is
-compatible with the SDK's `0.13.4` requirement; the lockfile resolves both to
-**reqwest 0.13.5**, with one shared client type. No additional upstream feature
-was needed.
+No optional `komodo_client` features are enabled. The SDK enables reqwest's
+`json`, `stream`, `form`, `query`, and `rustls` features. The direct reqwest
+requirement (`0.13.4`) and the SDK's requirement (`0.13.5`) resolve to one
+shared **reqwest 0.13.5** client type in the lockfile.
 
 ## Development
 

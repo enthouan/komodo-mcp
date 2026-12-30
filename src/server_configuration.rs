@@ -257,8 +257,16 @@ pub(crate) fn require_connection_operate(
     }
     Ok(())
 }
-fn baseline(v: &Server) -> Value {
-    json!({"resource":common::resource_baseline("server", v),"public_key":v.info.public_key})
+pub(crate) fn baseline(v: &inventory::StoredServer) -> Value {
+    // Bind all accepted keys, including both sides of an in-progress rotation.
+    // An attempted key is only an observation.
+    json!({
+        "resource": common::resource_baseline("server", v),
+        "public_key": v.info.public_key,
+        "public_key_post_quantum": v.info.public_key_post_quantum,
+        "pending_public_key": v.info.pending_public_key,
+        "pending_public_key_post_quantum": v.info.pending_public_key_post_quantum,
+    })
 }
 fn summary(client: &CoreClient, c: &ServerConfig, key: &str) -> DefinitionSummary {
     DefinitionSummary {
@@ -420,7 +428,7 @@ pub async fn preview_update(
             id: Some(current.id.clone()),
             name: common::bounded_text(client, &current.name, 256),
         },
-        Some(&current.config),
+        Some(&current.config.settings),
         &partial,
         &current.info.public_key,
         Some(observation(&listed, "preview_time")),

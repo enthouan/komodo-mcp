@@ -23,6 +23,16 @@ fn whole() -> Value {
 fn service(name: &str) -> Value {
     stack(json!({"kind":"service","service":name}))
 }
+fn deploy_stack_params(services: &[&str]) -> Value {
+    json!({
+        "stack": STACK,
+        "services": services,
+        "stop_time": null,
+        "auto_pull": null,
+        "force_recreate": null,
+        "destroy_before_deploy": null,
+    })
+}
 fn success(result: rmcp::model::CallToolResult) -> Value {
     assert_eq!(result.is_error, Some(false), "{result:?}");
     let text = serde_json::to_string(&result).unwrap();
@@ -91,10 +101,7 @@ async fn deploy_matrix_uses_typed_stable_ids_and_explicit_scope() {
             let requests = core.requests();
             let executed = requests.iter().find(|r| r.path == "execute").unwrap();
             if kind == "stack" {
-                assert_eq!(
-                    executed.params,
-                    json!({"stack":STACK,"services":[],"stop_time":null})
-                );
+                assert_eq!(executed.params, deploy_stack_params(&[]));
             } else {
                 assert_eq!(
                     executed.params,
@@ -151,13 +158,7 @@ async fn named_service_preserves_saved_hooks_dependencies_and_pull_policy() {
     );
     let requests = core.requests();
     let executed = requests.iter().find(|r| r.path == "execute").unwrap();
-    assert_eq!(
-        executed.params,
-        json!({"stack":STACK,"services":["web"],"stop_time":null})
-    );
-    // The saved dependencies/hooks are fixture evidence, never hidden overrides
-    // such as no_deps, no_pull, skip_hooks, a replacement definition or stop flags.
-    assert_eq!(executed.params.as_object().unwrap().len(), 3);
+    assert_eq!(executed.params, deploy_stack_params(&["web"]));
     assert_eq!(core.executions(), 1);
     close(session, task).await;
 }
@@ -193,6 +194,9 @@ async fn invalid_or_disabled_selection_never_executes_or_expands_scope() {
         json!({"target":{"id":STACK},"scope":{"kind":"service","service":["web"]}}),
         json!({"target":{"id":STACK},"scope":{"kind":"service"}}),
         json!({"target":{"id":STACK},"scope":{"kind":"whole_stack"},"config":{}}),
+        json!({"target":{"id":STACK},"scope":{"kind":"whole_stack"},"auto_pull":true}),
+        json!({"target":{"id":STACK},"scope":{"kind":"whole_stack"},"force_recreate":false}),
+        json!({"target":{"id":STACK},"scope":{"kind":"whole_stack"},"destroy_before_deploy":true}),
         service(""),
         service(" "),
         service("*"),

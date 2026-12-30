@@ -650,6 +650,38 @@ fn result(
         ))),
     }
 }
+/// Core 2.3.2 omits the 2.4 deployment overrides from stored steps. Only
+/// project these specific unset fields, never user arguments or raw replies.
+pub(crate) fn omit_unset_stack_overrides(config: &mut Value) {
+    let Some(stages) = config.get_mut("stages").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for stage in stages {
+        let Some(steps) = stage.get_mut("executions").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for step in steps {
+            let execution = &mut step["execution"];
+            if matches!(
+                execution["type"].as_str(),
+                Some(
+                    "DeployStack"
+                        | "DeployStackIfChanged"
+                        | "BatchDeployStack"
+                        | "BatchDeployStackIfChanged"
+                )
+            ) && let Some(params) = execution["params"].as_object_mut()
+            {
+                for key in ["auto_pull", "force_recreate", "destroy_before_deploy"] {
+                    if params.get(key).is_some_and(Value::is_null) {
+                        params.remove(key);
+                    }
+                }
+            }
+        }
+    }
+}
+
 async fn finish(
     client: &CoreClient,
     r: ConfigurationResult,
@@ -678,13 +710,11 @@ async fn finish(
                 procedure: r.resource.id.clone().expect("saved"),
             })
             .await;
-        r = common::verify_readback(
-            r,
-            raw,
-            &serde_json::to_value(c).expect("config"),
-            name,
-            "GetProcedure",
-        );
+        let mut expected = serde_json::to_value(c).expect("config");
+        if client.core_2_3_2() {
+            omit_unset_stack_overrides(&mut expected);
+        }
+        r = common::verify_readback(r, raw, &expected, name, "GetProcedure");
     }
     r
 }

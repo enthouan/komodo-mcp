@@ -40,6 +40,30 @@ pub enum ResourceKind {
     Server,
 }
 impl ResourceKind {
+    /// Compare typed data with Core's actual wire format. Never fill in a
+    /// missing field on a raw read or hide an explicit non-default override.
+    pub(crate) fn project_config(self, client: &CoreClient, config: &mut Value) {
+        if !client.core_2_3_2() {
+            return;
+        }
+        let Some(fields) = config.as_object_mut() else {
+            return;
+        };
+        if matches!(self, Self::Stack | Self::Deployment)
+            && fields.get("send_unhealthy_alerts") == Some(&Value::Bool(true))
+        {
+            fields.remove("send_unhealthy_alerts");
+        }
+        if self == Self::Stack && fields.get("force_recreate") == Some(&Value::Bool(false)) {
+            fields.remove("force_recreate");
+        }
+        if self == Self::Server {
+            // The old SDK always serialized this field, even when empty.
+            // Its omission from Core's raw response must still fail comparison.
+            fields.entry("passkey").or_insert_with(|| json!(""));
+        }
+    }
+
     fn core_name(self) -> &'static str {
         match self {
             Self::Stack => "Stack",
@@ -223,7 +247,17 @@ fn signature(mut raw: Value, kind: ResourceKind) -> Result<Value, AppError> {
             json!({"deployed_name":raw["info"]["deployed_name"].as_str().ok_or_else(invalid)?})
         }
         ResourceKind::Server => {
-            json!({"public_key":raw["info"]["public_key"].as_str().ok_or_else(invalid)?})
+            // Only the attempted key is an observation. Keep all accepted
+            // trust, including both keys during a 2.4 rotation.
+            if !raw["info"]["public_key"].is_string() {
+                return Err(invalid());
+            }
+            let mut trust = raw["info"].take();
+            trust
+                .as_object_mut()
+                .ok_or_else(invalid)?
+                .remove("attempted_public_key");
+            trust
         }
     };
     let map = raw.as_object_mut().ok_or_else(invalid)?;
@@ -263,7 +297,7 @@ async fn select(client: &CoreClient, t: &Target) -> Result<Selected, AppError> {
         id: Some(t.id.clone()),
         name: None,
     };
-    let (name, definition, state, runtime_name, server, swarm) = match t.kind {
+    let (name, mut definition, state, runtime_name, server, swarm) = match t.kind {
         ResourceKind::Stack => {
             let (list, r) = inventory::resolve_stack(client, input).await?;
             (
@@ -300,6 +334,19 @@ async fn select(client: &CoreClient, t: &Target) -> Result<Selected, AppError> {
     };
     // Preserve complete raw configuration rather than filling omitted echoed
     // fields from SDK defaults during preview or acknowledgement verification.
+    t.kind.project_config(client, &mut definition["config"]);
+    if t.kind == ResourceKind::Server && client.core_2_3_2() {
+        let info = definition["info"].as_object_mut().ok_or_else(invalid)?;
+        for key in [
+            "public_key_post_quantum",
+            "pending_public_key",
+            "pending_public_key_post_quantum",
+        ] {
+            if info.get(key).and_then(Value::as_str) == Some("") {
+                info.remove(key);
+            }
+        }
+    }
     if signature(raw_definition(client, t).await?, t.kind)? != definition {
         return Err(AppError {
             field: Some("definition"),
@@ -344,9 +391,7 @@ async fn select(client: &CoreClient, t: &Target) -> Result<Selected, AppError> {
         )
         .await
         {
-            Ok((_, r)) => {
-                json!({"resource":common::resource_baseline("server",&r),"public_key":r.info.public_key})
-            }
+            Ok((_, r)) => crate::server_configuration::baseline(&r),
             Err(e) if e.kind == ErrorKind::InvalidResponse => return Err(e),
             Err(e) => {
                 let v = json!({"kind":"server","id":server,"error":{"kind":e.kind,"operation":e.operation,"status":e.status}});

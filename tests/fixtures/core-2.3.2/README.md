@@ -77,11 +77,12 @@ Additional tagged sources:
   that complete signature and a hexadecimal ObjectId are classified `not_found`.
   Unrelated 500/404 responses remain upstream failures.
 
-Distinct synthetic markers populate actual SDK fields: Server passkey/public
-keys, Stack git account/environment/Compose/stored contents/remote error files,
-and Deployment registry account/environment/command/stored digest. A typed
-fixture test verifies they deserialize into those fields. Error traces have a
-separate marker. Exact output-key assertions and marker scans cover structured
+The inventory test checks the legacy Server passkey in the raw 2.3.2 response
+because the 2.4 SDK dropped that field. It verifies that the SDK deserializes
+markers in Server keys, Stack credentials and files, Deployment credentials
+and commands, and both workload environments. The fixture also marks the
+stored image digest and error traces.
+Exact output-key assertions and marker scans cover structured
 content, text content, ambiguity/error metadata, and verbose subprocess stderr.
 Selected display fields are separately tested with the configured API key and
 secret to verify redaction.
@@ -125,7 +126,7 @@ and [stack service resolver](https://github.com/moghtech/komodo/blob/v2.3.2/bin/
 confirm cached Server state/statistics and bounded service pages. The resolver
 passes stack selectors through the resource query's `names` filter, whose
 ObjectId split accepts stable IDs as well as names. Service reads require Read
-access. These sources were checked against the installed 2.3.2 SDK definitions.
+access. The original fixture was checked against the 2.3.2 SDK definitions.
 
 `incident-wire.json` also contains the #7 alert, update summary, and update
 detail for those same IDs. The tagged [alert resolver](https://github.com/moghtech/komodo/blob/v2.3.2/bin/core/src/api/read/alert.rs)

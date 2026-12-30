@@ -326,7 +326,7 @@ async fn build_noops_clears_and_source_switches_have_exact_partial_payloads() {
 
 #[tokio::test]
 async fn stale_private_baselines_and_effective_references_consume_previews_without_writes() {
-    for mode in 0..7 {
+    for mode in 0..8 {
         let core = Core::start().await;
         let (p, s) = Process::start_profile(&core.address, true, true).await;
         let input = if mode == 6 {
@@ -357,6 +357,10 @@ async fn stale_private_baselines_and_effective_references_consume_previews_witho
                 }
                 2 | 6 => {
                     d.servers.get_mut(SERVER2).unwrap()["info"]["public_key"] = json!("changed-key")
+                }
+                7 => {
+                    d.servers.get_mut(SERVER2).unwrap()["info"]["pending_public_key"] =
+                        json!("changed-pending-key")
                 }
                 3 => {
                     d.repos.get_mut(REPO).unwrap()["config"]["git_account"] =

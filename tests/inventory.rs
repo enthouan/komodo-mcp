@@ -156,10 +156,13 @@ async fn production_discovery_and_all_six_tools_use_allowlisted_projections() ->
 }
 
 #[test]
-fn sensitive_fixtures_populate_actual_typed_sdk_fields() -> Result<()> {
-    let server: Server = serde_json::from_value(Family::Server.detail())?;
-    assert_eq!(server.config.passkey, SENSITIVE_MARKERS[0]);
+fn sensitive_fixtures_populate_legacy_and_typed_sdk_fields() -> Result<()> {
+    let detail = Family::Server.detail();
+    // The 2.3.2 response still carries a passkey that the 2.4 SDK omits.
+    assert_eq!(detail["config"]["passkey"], SENSITIVE_MARKERS[0]);
+    let server: Server = serde_json::from_value(detail)?;
     assert_eq!(server.info.public_key, SENSITIVE_MARKERS[3]);
+    assert_eq!(server.info.attempted_public_key, SENSITIVE_MARKERS[4]);
     let stack: Stack = serde_json::from_value(Family::Stack.detail())?;
     assert!(stack.config.environment.contains(SENSITIVE_MARKERS[1]));
     assert!(stack.config.file_contents.contains(SENSITIVE_MARKERS[2]));

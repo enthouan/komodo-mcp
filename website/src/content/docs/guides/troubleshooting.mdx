@@ -5,7 +5,7 @@ description: Tell apart build and startup failures, client connection problems, 
 
 import { Aside, Code } from '@astrojs/starlight/components';
 import { STDIO_SHELL_COMMAND } from '../../../data/clients.js';
-import { KOMODO_CLIENT_VERSION } from '../../../data/project.js';
+import { CORE_FIXTURE_VERSION, KOMODO_CLIENT_VERSION } from '../../../data/project.js';
 import { INSTALLATION_RELEASE_TAG } from '../../../data/publication.js';
 
 Start with the server’s stderr. In a current source build, `configuration_error` means startup stopped before contacting Core. Read `issues[0].setting` and `issues[0].reason`. For example, `KOMODO_API_SECRET` with reason `missing` means the launched process did not receive that variable. Set it in the private environment file and restart. If `position` appears, count entries from one.
@@ -59,7 +59,7 @@ Stdio uses the child process launched by the client. For HTTP, a `401` from `/mc
 
 After MCP initialization, compare `result.serverInfo.version` with the release you installed. For {INSTALLATION_RELEASE_TAG}, expect <code>{INSTALLATION_RELEASE_TAG.slice(1)}</code>. If the versions differ, check the image digest in the stdio arguments or Compose environment, then restart and reconnect.
 
-komodo-mcp is built against `komodo_client` {KOMODO_CLIENT_VERSION}, and its fixtures represent Komodo Core {KOMODO_CLIENT_VERSION}. Startup records the version Core reports but does not refuse other versions, and compatibility with them is not claimed. If Core is a different version and tools fail with `invalid_response` (malformed or incompatible data) or unexpected `upstream` errors, check the version first. `invalid_response (GetVersion)` means the version reply itself was not valid. See [Compatibility](/getting-started/compatibility/).
+komodo-mcp is built against `komodo_client` {KOMODO_CLIENT_VERSION}, and its fixtures represent Komodo Core {CORE_FIXTURE_VERSION}. Startup records the version Core reports but does not refuse other versions, and compatibility with them is not claimed. If Core is a different version and tools fail with `invalid_response` (malformed or incompatible data) or unexpected `upstream` errors, check the version first. `invalid_response (GetVersion)` means the version reply itself was not valid. See [Compatibility](/getting-started/compatibility/).
 
 ## Disabled local capabilities
 

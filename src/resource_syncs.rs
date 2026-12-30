@@ -707,6 +707,19 @@ fn result(
         ))),
     })
 }
+/// The 2.3.2 wire schema has no opt-in for deleting from an empty source.
+/// Compare against that schema without changing the authoritative response.
+pub(crate) fn expected_config(client: &CoreClient, config: &ResourceSyncConfig) -> Value {
+    let mut expected = serde_json::to_value(config).expect("config");
+    if client.core_2_3_2() && !config.allow_empty_delete {
+        expected
+            .as_object_mut()
+            .expect("config")
+            .remove("allow_empty_delete");
+    }
+    expected
+}
+
 async fn finish(
     client: &CoreClient,
     r: ConfigurationResult,
@@ -730,7 +743,7 @@ async fn finish(
         r = common::verify_readback(
             r,
             read,
-            &serde_json::to_value(config).expect("config"),
+            &expected_config(client, config),
             name,
             "GetResourceSync",
         );

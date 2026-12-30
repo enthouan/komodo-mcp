@@ -1,6 +1,7 @@
 import { parse } from "smol-toml";
 import cargoManifest from "../../../Cargo.toml?raw";
 import rustToolchain from "../../../rust-toolchain.toml?raw";
+import coreFixture from "../../../tests/fixtures/core-2.3.2/version.json";
 import { PUBLISHED_RELEASE_TAG } from "./publication.js";
 import { RELEASES_URL, REPOSITORY_URL } from "./repository.js";
 
@@ -26,6 +27,7 @@ export const PROJECT_VERSION = manifest.package.version;
 export const PROJECT_LICENSE = manifest.package.license;
 export const RUST_TOOLCHAIN = toolchain.toolchain.channel;
 export const KOMODO_CLIENT_VERSION = exactDependency("komodo_client");
+export const CORE_FIXTURE_VERSION = coreFixture.version;
 export const RMCP_VERSION = exactDependency("rmcp");
 /** The MCP protocol revision exercised by the repository's compiled-stdio tests. */
 export const MCP_PROTOCOL_VERSION = "2025-11-25";

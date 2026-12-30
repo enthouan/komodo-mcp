@@ -2,8 +2,8 @@
 
 `incident.json` is the scenario contract for fleet health (#6), history (#7),
 workload logs (#8), diagnosis (#9), stdio integration and benchmarks (#10).
-Define new wire responses using the pinned `komodo_client` 2.3.2 types and these
-IDs; do not change the existing inventory or quickstart fixture's behavior.
+Define new wire responses using the Core 2.3.2 wire format and these IDs.
+Keep the existing inventory and quickstart fixtures' behavior.
 
 The broken Compose stack is `alpha-web` (`000000000000000000000002`) on
 `fixture-server` (`000000000000000000000001`). Service `web` is unhealthy after
