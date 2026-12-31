@@ -4,6 +4,10 @@ import { REPOSITORY_URL } from "./repository.js";
 
 // Add a digest after receipt-based public verification on the release tracking issue.
 const verifiedImages: Readonly<Record<string, { ghcr: string; dockerHub?: string; hasImageHealthcheck?: boolean }>> = {
+  "v1.0.0": {
+    ghcr: "sha256:edd59265ec79239312186d87da2e50c5e5795278c140b6ee4426a56f04864010",
+    dockerHub: "sha256:edd59265ec79239312186d87da2e50c5e5795278c140b6ee4426a56f04864010",
+  },
   "v0.9.0": {
     ghcr: "sha256:0dac5c0d80dd463c8d4eed87a8538606f2059988eb90862f8404177016ab3b21",
     hasImageHealthcheck: true,

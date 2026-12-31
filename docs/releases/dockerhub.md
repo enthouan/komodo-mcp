@@ -309,4 +309,4 @@ docker image inspect "$KOMODO_MCP_IMAGE" --format '{{.Os}}/{{.Architecture}}'
 
 Record both outcomes, platform and index digests, actual version, guide URL, tools, first reads and cleanup on #52 and link the evidence on #153. Independently repeat the [signed source and image check](../stable-verification.md) against Docker Hub.
 
-Publish the [overview draft](dockerhub-overview.md) after replacing its placeholder with the verified Hub index digest. Inspect the public overview, exact tag, latest tag, source, license and verification links signed out. Activate the verified Hub links on the website and check them from the live guide.
+After verifying the Hub index, update the version, digest and tagged links in the [Docker Hub overview](dockerhub-overview.md) and publish it to the repository on Docker Hub. Inspect the public overview, exact tag, latest tag, source, license and verification links signed out. Activate the verified Hub links on the website and check them from the live guide.
