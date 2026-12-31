@@ -130,7 +130,7 @@ and the full image reference you pulled.
       "type": "stdio",
       "command": "docker",
       "args": [
-        "run", "--rm", "-i", "--no-healthcheck",
+        "run", "--rm", "-i",
         "--env-file", "/absolute/path/to/komodo.env",
         "--env", "KOMODO_TRANSPORT=stdio",
         "<digest-pinned image reference>"

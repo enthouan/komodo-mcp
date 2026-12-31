@@ -2,7 +2,19 @@
 
 Both supported connections use the same digest-pinned Linux image on amd64 or arm64. [Install the image and connect your MCP client](https://komodo-mcp.com/getting-started/).
 
-With Docker stdio, the client starts `docker run --rm -i` with its private environment file and `--env KOMODO_TRANSPORT=stdio`. Docker attaches stdin and stdout to the client. The MCP server exits on stdin EOF and Docker removes the container. The v1 image scopes its HTTP health check to Compose. The launch recipe for the published v0.9.0 image disables its built-in HTTP check for stdio.
+With Docker stdio, the client starts `docker run --rm -i` with its private environment file and `--env KOMODO_TRANSPORT=stdio`. Docker attaches stdin and stdout to the client. The MCP server exits on stdin EOF and Docker removes the container. In v1, the HTTP health check runs only in Compose.
+
+Use the verified [v1.0.0 image](https://github.com/enthouan/komodo-mcp/releases/tag/v1.0.0) from GHCR for either transport.
+
+```sh
+docker pull ghcr.io/enthouan/komodo-mcp:v1.0.0@sha256:edd59265ec79239312186d87da2e50c5e5795278c140b6ee4426a56f04864010
+```
+
+The [Docker Hub mirror](https://hub.docker.com/r/enthouan/komodo-mcp) serves the same image under the numeric tag `1.0.0`. Use either pin as the last argument to `docker run` or as `KOMODO_MCP_IMAGE` with the [tagged Compose file](https://raw.githubusercontent.com/enthouan/komodo-mcp/v1.0.0/compose.yaml). The `latest` tag follows successful builds of `main`.
+
+```sh
+docker pull docker.io/enthouan/komodo-mcp:1.0.0@sha256:edd59265ec79239312186d87da2e50c5e5795278c140b6ee4426a56f04864010
+```
 
 ## Run the Compose service
 

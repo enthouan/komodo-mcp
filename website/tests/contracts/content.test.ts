@@ -183,7 +183,16 @@ describe("installation and client accuracy", () => {
     expect(INSTALL_COMPOSE_URL).toContain(`/${previewCandidate?.revision ?? RELEASE_TAG}/compose.yaml`);
     expect(text).toContain("openssl rand -hex 32");
     expect(anchorHrefs(guide.document).includes("https://hub.docker.com/r/enthouan/komodo-mcp")).toBe(Boolean(DOCKER_HUB_IMAGE));
-    if (DOCKER_HUB_IMAGE) expect(text).toContain(`docker pull ${DOCKER_HUB_IMAGE}`);
+    if (DOCKER_HUB_IMAGE) {
+      expect(text).toContain(`docker pull ${DOCKER_HUB_IMAGE}`);
+      const container = await repo("docs/container.md");
+      expect(container).toContain(`docker pull ${RELEASE_IMAGE}`);
+      expect(container).toContain(`docker pull ${DOCKER_HUB_IMAGE}`);
+      expect(container).toContain(INSTALL_COMPOSE_URL);
+      const overview = await repo("docs/releases/dockerhub-overview.md");
+      expect(overview).toContain(`docker pull docker.io/enthouan/komodo-mcp:${RELEASE_TAG.slice(1)}\n`);
+      expect(overview).toContain(`docker pull docker.io/enthouan/komodo-mcp@${RELEASE_IMAGE.split("@")[1]}`);
+    }
     expect(text).toContain(`Komodo Core ${CORE_FIXTURE_VERSION} with Periphery ${CORE_FIXTURE_VERSION}`);
     if (previewCandidate) {
       expect(INSTALL_IMAGE).toBe(`komodo-mcp-candidate@${previewCandidate.indexDigest}`);
@@ -233,7 +242,7 @@ describe("installation and client accuracy", () => {
 
   it("launches one digest over Docker stdio in every client with credentials in a private file", () => {
     const expectedArgs = [
-      "run", "--rm", "-i", ...(!previewCandidate && RELEASE_TAG === "v0.9.0" ? ["--no-healthcheck"] : []),
+      "run", "--rm", "-i",
       "--env-file", DOCKER_ENV_FILE_PLACEHOLDER,
       "--env", "KOMODO_TRANSPORT=stdio", INSTALL_IMAGE,
     ];
