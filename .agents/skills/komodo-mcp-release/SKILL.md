@@ -158,7 +158,7 @@ Tag and Release title are `v` plus the exact application version. SemVer
 prereleases (for example `0.2.0-rc.1`) use `--prerelease` and never become Latest;
 build metadata alone does not imply prerelease.
 
-Read the [shared release skill (v0.1.0)](https://github.com/enthouan/skills-mcp/blob/v0.1.0/release/SKILL.md) when preparing release notes or cutting a release.
+Read the [shared release skill (v0.1.1)](https://github.com/enthouan/skills-mcp/blob/v0.1.1/release/SKILL.md) when preparing release notes or cutting a release.
 
 For an explicitly authorized historical formatting update, use
 [the historical note migration and verification procedure](../../../docs/releases/historical-notes.md).
