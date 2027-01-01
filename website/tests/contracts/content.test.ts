@@ -182,7 +182,10 @@ describe("installation and client accuracy", () => {
     expect(text).toContain(INSTALL_COMPOSE_URL);
     expect(INSTALL_COMPOSE_URL).toContain(`/${previewCandidate?.revision ?? RELEASE_TAG}/compose.yaml`);
     expect(text).toContain("openssl rand -hex 32");
-    expect(anchorHrefs(guide.document).includes("https://hub.docker.com/r/enthouan/komodo-mcp")).toBe(Boolean(DOCKER_HUB_IMAGE));
+    const hasDockerHubLink = anchorHrefs(guide.document).some(
+      (href) => href === "https://hub.docker.com/r/enthouan/komodo-mcp",
+    );
+    expect(hasDockerHubLink).toBe(Boolean(DOCKER_HUB_IMAGE));
     if (DOCKER_HUB_IMAGE) {
       expect(text).toContain(`docker pull ${DOCKER_HUB_IMAGE}`);
       const container = await repo("docs/container.md");

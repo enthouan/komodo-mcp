@@ -4,6 +4,7 @@ use crate::support::{
     KEY, SECRET,
     inventory::Family,
     operations::{Request, Task},
+    request_params,
 };
 use axum::{
     Json, Router,
@@ -399,9 +400,8 @@ async fn execute(
         let mut d = data.lock().unwrap();
         record(&mut d, &headers, "execute", &v);
         assert_eq!(v["type"], "RunSync");
-        let _: komodo_client::api::execute::RunSync =
-            serde_json::from_value(v["params"].clone()).unwrap();
-        let sync_id = v["params"]["sync"].as_str().unwrap().to_owned();
+        let request: komodo_client::api::execute::RunSync = request_params(&v);
+        let sync_id = request.sync;
         assert!(d.syncs.contains_key(&sync_id));
         let fault = d.execute_fault;
         if matches!(fault, ExecuteFault::Denied) {

@@ -1,6 +1,8 @@
 //! Future mutations are registered only in this test harness, using the same
 //! production router restriction. No configuration-edit tool ships in v0.3.
 
+mod support;
+
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
@@ -142,7 +144,8 @@ async fn execute(
     Json(envelope): Json<Value>,
 ) -> Json<Value> {
     record(&state, headers, "execute", &envelope);
-    let request: DeployStack = serde_json::from_value(envelope["params"].clone()).unwrap();
+    assert_eq!(envelope["type"], "DeployStack");
+    let request: DeployStack = support::request_params(&envelope);
     assert_eq!(request.stack, ID);
     assert!(request.services.is_empty());
     let mut update = denied_update();

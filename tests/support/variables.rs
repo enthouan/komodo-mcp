@@ -3,6 +3,7 @@
 use crate::support::{
     KEY, SECRET,
     operations::{Request, Task},
+    request_params,
 };
 use axum::{
     Json, Router,
@@ -218,7 +219,7 @@ async fn write(
         return failure(401);
     }
     let op = body["type"].as_str().unwrap();
-    let p = body["params"].clone();
+    let p = &body["params"];
     d.requests.push(Request {
         path: "write",
         operation: op.into(),
@@ -233,7 +234,7 @@ async fn write(
     let name = p["name"].as_str().unwrap();
     let mut ack = match op {
         "CreateVariable" => {
-            let typed: CreateVariable = serde_json::from_value(p.clone()).unwrap();
+            let typed: CreateVariable = request_params(&body);
             assert!(!typed.is_secret);
             assert!(!d.entries.contains_key(name));
             let v = serde_json::to_value(typed).unwrap();
@@ -241,19 +242,19 @@ async fn write(
             v
         }
         "UpdateVariableValue" => {
-            let typed: UpdateVariableValue = serde_json::from_value(p.clone()).unwrap();
+            let typed: UpdateVariableValue = request_params(&body);
             let v = d.entries.get_mut(name).unwrap();
             v["value"] = json!(typed.value);
             v.clone()
         }
         "UpdateVariableDescription" => {
-            let typed: UpdateVariableDescription = serde_json::from_value(p.clone()).unwrap();
+            let typed: UpdateVariableDescription = request_params(&body);
             let v = d.entries.get_mut(name).unwrap();
             v["description"] = json!(typed.description);
             v.clone()
         }
         "DeleteVariable" => {
-            let _: DeleteVariable = serde_json::from_value(p.clone()).unwrap();
+            let _: DeleteVariable = request_params(&body);
             d.entries.remove(name).unwrap()
         }
         _ => panic!("unexpected variable write {op}"),
