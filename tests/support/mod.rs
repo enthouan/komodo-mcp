@@ -42,6 +42,22 @@ pub const PERMISSION: &str = include_str!("../fixtures/core-2.3.2/permission.jso
 pub const AUTHENTICATION: &str = include_str!("../fixtures/core-2.3.2/authentication.json");
 pub const TEST_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Axum has already parsed the bounded JSON body. Require an object on the wire
+/// and let the fixture's concrete SDK request type validate its fields.
+#[track_caller]
+pub fn request_params<T: serde::de::DeserializeOwned>(envelope: &Value) -> T {
+    let fields = envelope["params"]
+        .as_object()
+        .expect("Core request params must be an object");
+    let Ok(request) = T::deserialize(fields) else {
+        panic!(
+            "invalid Core request params for {}",
+            std::any::type_name::<T>()
+        );
+    };
+    request
+}
+
 pub fn binary(address: &str, settings: &[(&str, &str)]) -> tokio::process::Command {
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_komodo-mcp"));
     command

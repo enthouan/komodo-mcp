@@ -5,6 +5,7 @@ use crate::support::{
     KEY, SECRET,
     inventory::Family,
     operations::{Request, Task},
+    request_params,
 };
 use axum::{
     Json, Router,
@@ -474,7 +475,7 @@ async fn write(
                 deletion_write(&mut data, &value, may_save)
             }
             "UpdateStack" => {
-                let typed: UpdateStack = serde_json::from_value(value["params"].clone()).unwrap();
+                let typed: UpdateStack = request_params(&value);
                 assert_eq!(serde_json::to_value(&typed).unwrap(), value["params"]);
                 let target = if typed.id == resource_id(&data.stack).as_str().unwrap() {
                     &mut data.stack
@@ -489,7 +490,7 @@ async fn write(
                 target.clone()
             }
             "CreateStack" => {
-                let typed: CreateStack = serde_json::from_value(value["params"].clone()).unwrap();
+                let typed: CreateStack = request_params(&value);
                 assert_eq!(serde_json::to_value(&typed).unwrap(), value["params"]);
                 let id = format!("{:024x}", 0x100 + data.created.len());
                 let saved = serde_json::to_value(Stack {
@@ -505,8 +506,7 @@ async fn write(
                 saved
             }
             "UpdateDeployment" => {
-                let typed: UpdateDeployment =
-                    serde_json::from_value(value["params"].clone()).unwrap();
+                let typed: UpdateDeployment = request_params(&value);
                 assert_eq!(serde_json::to_value(&typed).unwrap(), value["params"]);
                 let target = if typed.id == resource_id(&data.deployment).as_str().unwrap() {
                     &mut data.deployment
@@ -521,8 +521,7 @@ async fn write(
                 target.clone()
             }
             "CreateDeployment" => {
-                let typed: CreateDeployment =
-                    serde_json::from_value(value["params"].clone()).unwrap();
+                let typed: CreateDeployment = request_params(&value);
                 assert_eq!(serde_json::to_value(&typed).unwrap(), value["params"]);
                 let id = format!("{:024x}", 0x200 + data.created_deployments.len());
                 let saved = serde_json::to_value(Deployment {
@@ -538,7 +537,7 @@ async fn write(
                 saved
             }
             "UpdateServer" => {
-                let typed: UpdateServer = serde_json::from_value(value["params"].clone()).unwrap();
+                let typed: UpdateServer = request_params(&value);
                 assert_eq!(serde_json::to_value(&typed).unwrap(), value["params"]);
                 let target = if typed.id == resource_id(&data.server).as_str().unwrap() {
                     &mut data.server
@@ -553,7 +552,7 @@ async fn write(
                 target.clone()
             }
             "CreateServer" => {
-                let typed: CreateServer = serde_json::from_value(value["params"].clone()).unwrap();
+                let typed: CreateServer = request_params(&value);
                 assert_eq!(serde_json::to_value(&typed).unwrap(), value["params"]);
                 let id = format!("{:024x}", 0x300 + data.created_servers.len());
                 let saved = serde_json::to_value(Server {
@@ -778,7 +777,7 @@ fn tag_write(d: &mut Data, request: &Value, may_save: bool) -> Value {
     let p = &request["params"];
     match request["type"].as_str().unwrap() {
         "CreateTag" => {
-            let typed: CreateTag = serde_json::from_value(p.clone()).unwrap();
+            let typed: CreateTag = request_params(request);
             assert_eq!(p, &json!({"name":typed.name}));
             let id = format!("{:024x}", 0x7100 + d.tags.len());
             let tag = json!({"_id":{"$oid":id},"name":typed.name,"owner":"fixture-owner","color":"Slate"});
@@ -789,7 +788,7 @@ fn tag_write(d: &mut Data, request: &Value, may_save: bool) -> Value {
             tag
         }
         "RenameTag" => {
-            let typed: RenameTag = serde_json::from_value(p.clone()).unwrap();
+            let typed: RenameTag = request_params(request);
             assert_eq!(serde_json::to_value(&typed).unwrap(), *p);
             let old = d.tags.get(&typed.id).unwrap().clone();
             if may_save {
@@ -800,7 +799,7 @@ fn tag_write(d: &mut Data, request: &Value, may_save: bool) -> Value {
             }
         }
         "DeleteTag" => {
-            let typed: DeleteTag = serde_json::from_value(p.clone()).unwrap();
+            let typed: DeleteTag = request_params(request);
             assert_eq!(serde_json::to_value(&typed).unwrap(), *p);
             let tag = d.tags.get(&typed.id).unwrap().clone();
             if may_save {
@@ -812,7 +811,7 @@ fn tag_write(d: &mut Data, request: &Value, may_save: bool) -> Value {
             tag
         }
         "UpdateResourceMeta" => {
-            let typed: UpdateResourceMeta = serde_json::from_value(p.clone()).unwrap();
+            let typed: UpdateResourceMeta = request_params(request);
             assert!(typed.description.is_none() && typed.template.is_none());
             assert_eq!(
                 p.as_object()
@@ -961,18 +960,17 @@ fn deletion_write(d: &mut Data, request: &Value, may_save: bool) -> Value {
     let id = request["params"]["id"].as_str().unwrap();
     let saved = match op {
         "DeleteStack" => {
-            let typed: DeleteStack = serde_json::from_value(request["params"].clone()).unwrap();
+            let typed: DeleteStack = request_params(request);
             assert_eq!(typed.id, id);
             d.stack.clone()
         }
         "DeleteDeployment" => {
-            let typed: DeleteDeployment =
-                serde_json::from_value(request["params"].clone()).unwrap();
+            let typed: DeleteDeployment = request_params(request);
             assert_eq!(typed.id, id);
             d.deployment.clone()
         }
         "DeleteServer" => {
-            let typed: DeleteServer = serde_json::from_value(request["params"].clone()).unwrap();
+            let typed: DeleteServer = request_params(request);
             assert_eq!(typed.id, id);
             d.server.clone()
         }

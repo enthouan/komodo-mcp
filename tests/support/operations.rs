@@ -50,6 +50,7 @@ use tokio::{
 use super::{
     KEY, SECRET,
     inventory::{FAMILIES, Family},
+    request_params,
 };
 
 pub const STACK: &str = "000000000000000000000002";
@@ -305,44 +306,42 @@ async fn read(
     headers: HeaderMap,
     Json(envelope): Json<Value>,
 ) -> Response {
-    let (options, operation, params) = {
+    let options = {
         let mut data = data.lock().unwrap();
         record(&mut data, &headers, "read", &envelope);
-        (
-            data.options.clone(),
-            envelope["type"].as_str().unwrap().to_owned(),
-            envelope["params"].clone(),
-        )
+        data.options.clone()
     };
+    let operation = envelope["type"].as_str().unwrap();
+    let params = &envelope["params"];
     if operation == "GetVersion" {
         return json_response(200, json!({"version":"2.3.2"}), false);
     }
     // Share actual incident wire shapes for an integrated operation -> health
     // transcript. Execution outcome deliberately does not change health.
     let evidence = super::incident::wire();
-    let health = match operation.as_str() {
+    let health = match operation {
         "ListAllStackServices" => {
-            let request: ListAllStackServices = serde_json::from_value(params.clone()).unwrap();
+            let request: ListAllStackServices = request_params(&envelope);
             assert_eq!(request.stacks, [STACK]);
             Some(evidence["services"].clone())
         }
         "GetServerState" => {
-            let _: GetServerState = serde_json::from_value(params.clone()).unwrap();
+            let _: GetServerState = request_params(&envelope);
             Some(evidence["server_state"].clone())
         }
         "GetSystemStats" => {
-            let _: GetSystemStats = serde_json::from_value(params.clone()).unwrap();
+            let _: GetSystemStats = request_params(&envelope);
             Some(evidence["stats"].clone())
         }
         "ListAlerts" => {
-            let _: ListAlerts = serde_json::from_value(params.clone()).unwrap();
+            let _: ListAlerts = request_params(&envelope);
             Some(json!({"alerts":[],"next_page":null}))
         }
         "GetStackLog" | "GetDeploymentLog" => {
             if operation == "GetStackLog" {
-                let _: GetStackLog = serde_json::from_value(params.clone()).unwrap();
+                let _: GetStackLog = request_params(&envelope);
             } else {
-                let _: GetDeploymentLog = serde_json::from_value(params.clone()).unwrap();
+                let _: GetDeploymentLog = request_params(&envelope);
             }
             assert!(
                 params["tail"]
@@ -360,7 +359,7 @@ async fn read(
         return json_response(200, value, options.chunked);
     }
     if operation == "ListUpdates" {
-        let _: ListUpdates = serde_json::from_value(params.clone()).unwrap();
+        let _: ListUpdates = request_params(&envelope);
         tokio::time::sleep(options.history_delay).await;
         let history_status = options
             .history_status_after
@@ -407,7 +406,7 @@ async fn read(
         );
     }
     if operation == "GetUpdate" {
-        let request: GetUpdate = serde_json::from_value(params).unwrap();
+        let request: GetUpdate = request_params(&envelope);
         let (mut value, step) = {
             let mut data = data.lock().unwrap();
             let index = data.update_reads.entry(request.id.clone()).or_default();
@@ -445,10 +444,10 @@ async fn read(
         if operation == family.list_operation() {
             match family {
                 Family::Stack => {
-                    let _: ListStacks = serde_json::from_value(params.clone()).unwrap();
+                    let _: ListStacks = request_params(&envelope);
                 }
                 Family::Deployment => {
-                    let _: ListDeployments = serde_json::from_value(params.clone()).unwrap();
+                    let _: ListDeployments = request_params(&envelope);
                 }
                 Family::Server => (),
             }
@@ -474,11 +473,11 @@ async fn read(
         if operation == family.get_operation() {
             match family {
                 Family::Stack => {
-                    let request: GetStack = serde_json::from_value(params).unwrap();
+                    let request: GetStack = request_params(&envelope);
                     assert_eq!(request.stack, STACK);
                 }
                 Family::Deployment => {
-                    let request: GetDeployment = serde_json::from_value(params).unwrap();
+                    let request: GetDeployment = request_params(&envelope);
                     assert_eq!(request.deployment, DEPLOYMENT);
                 }
                 Family::Server => (),
@@ -499,7 +498,7 @@ async fn execute(
     let n = data.executions;
     let (target, operation, services) = match envelope["type"].as_str().unwrap() {
         "DeployStack" => {
-            let r: DeployStack = serde_json::from_value(envelope["params"].clone()).unwrap();
+            let r: DeployStack = request_params(&envelope);
             assert_eq!(r.stack, STACK);
             assert!(r.stop_time.is_none());
             (
@@ -513,7 +512,7 @@ async fn execute(
             )
         }
         "Deploy" => {
-            let r: Deploy = serde_json::from_value(envelope["params"].clone()).unwrap();
+            let r: Deploy = request_params(&envelope);
             assert_eq!(r.deployment, DEPLOYMENT);
             assert!(r.stop_time.is_none() && r.stop_signal.is_none());
             (
@@ -523,7 +522,7 @@ async fn execute(
             )
         }
         "StartStack" => {
-            let r: StartStack = serde_json::from_value(envelope["params"].clone()).unwrap();
+            let r: StartStack = request_params(&envelope);
             assert_eq!(r.stack, STACK);
 
             (
@@ -537,7 +536,7 @@ async fn execute(
             )
         }
         "StartDeployment" => {
-            let r: StartDeployment = serde_json::from_value(envelope["params"].clone()).unwrap();
+            let r: StartDeployment = request_params(&envelope);
             assert_eq!(r.deployment, DEPLOYMENT);
 
             (
@@ -547,7 +546,7 @@ async fn execute(
             )
         }
         "StopStack" => {
-            let r: StopStack = serde_json::from_value(envelope["params"].clone()).unwrap();
+            let r: StopStack = request_params(&envelope);
             assert_eq!(r.stack, STACK);
             assert!(r.stop_time.is_none());
             (
@@ -561,7 +560,7 @@ async fn execute(
             )
         }
         "StopDeployment" => {
-            let r: StopDeployment = serde_json::from_value(envelope["params"].clone()).unwrap();
+            let r: StopDeployment = request_params(&envelope);
             assert_eq!(r.deployment, DEPLOYMENT);
             assert!(r.signal.is_none() && r.time.is_none());
             (
@@ -571,7 +570,7 @@ async fn execute(
             )
         }
         "RestartStack" => {
-            let r: RestartStack = serde_json::from_value(envelope["params"].clone()).unwrap();
+            let r: RestartStack = request_params(&envelope);
             assert_eq!(r.stack, STACK);
 
             (
@@ -585,7 +584,7 @@ async fn execute(
             )
         }
         "RestartDeployment" => {
-            let r: RestartDeployment = serde_json::from_value(envelope["params"].clone()).unwrap();
+            let r: RestartDeployment = request_params(&envelope);
             assert_eq!(r.deployment, DEPLOYMENT);
 
             (
