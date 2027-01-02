@@ -105,9 +105,15 @@ If you use asdf, run `asdf reshim nodejs` after installing pnpm to update the sh
 
 ## Social image
 
-`public/social-card.png` is rendered from `og-image.html` with Chromium. After changing the template
-or renderer, run `pnpm website:og`. `website:og:check` fails when the committed image or its
-`og-image.manifest.json` no longer matches the sources.
+`pnpm website:og` renders `og-image.html` with Chromium. The card and its Open Graph and Twitter
+alt text use the number of tools in `docs/tool-catalog.json`. After adding or removing tools,
+changing the template, or editing the renderer, rerun the command and commit both
+`public/social-card.png` and `og-image.manifest.json`. The `pnpm website:og:check` step in CI
+checks the resolved HTML and renderer, so description-only catalog edits leave the card current.
+
+For consistent typography on Linux, render with Inter and DejaVu Sans Mono available.
+GitHub stores its repository social preview separately. After merging a card change, upload
+the regenerated PNG in the repository settings.
 
 ## Theme
 

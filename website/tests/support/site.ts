@@ -12,7 +12,6 @@ export const FOOTER_DISCLAIMER =
 export const COPY_FAILURE_MESSAGE = "Copy failed. Select the code and copy it manually.";
 export const HERO_TITLE = "Operate Komodo from your MCP client.";
 export const THEME_COLOR = "#047857";
-export const SOCIAL_IMAGE_ALT = "komodo-mcp — independent, self-hosted Rust MCP server for Komodo";
 
 export const PRIMARY_NAVIGATION = PRIMARY_ROUTES.map(({ label, slug }) => [label, `/${slug}/`] as const);
 const WEBSITE_ROUTES = ["/", ...PRIMARY_NAVIGATION.map(([, path]) => path).filter((path) => !path.startsWith("/docs/"))];
@@ -20,6 +19,8 @@ const GUIDE_ROUTES = OPERATOR_GUIDES.map(({ slug }) => operatorGuideRoute(slug))
 
 export const TOOL_CATALOG = JSON.parse(readFileSync(new URL("../../../docs/tool-catalog.json", import.meta.url), "utf8")) as Catalog;
 export const TOOL_ROUTES = Object.keys(TOOL_CATALOG.tools).map((name) => `/${toolPageId(name)}/`);
+export const SOCIAL_IMAGE_ALT =
+  `komodo-mcp — ${HERO_TITLE} Self-hosted, read-only by default. ${TOOL_ROUTES.length} tools via stdio and Streamable HTTP.`;
 export const DOCUMENT_ROUTES = [...WEBSITE_ROUTES, ...GUIDE_ROUTES, ...TOOL_ROUTES];
 export const PUBLIC_ROUTES = [...DOCUMENT_ROUTES, "/404.html"];
 

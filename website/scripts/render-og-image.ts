@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import { socialImageHtml } from "../src/data/social-image.js";
 
 const width = 1_200;
 const height = 630;
@@ -30,10 +31,10 @@ function sha256(value: Uint8Array | string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function sourceDigest(template: Uint8Array, renderer: Uint8Array): string {
+function sourceDigest(html: string, renderer: Uint8Array): string {
   const hash = createHash("sha256");
   hash.update("komodo-mcp-og-image-v1\0");
-  hash.update(template);
+  hash.update(html);
   hash.update("\0renderer\0");
   hash.update(renderer);
   return hash.digest("hex");
@@ -63,19 +64,10 @@ async function writeAtomically(path: string, value: Uint8Array | string) {
   }
 }
 
-async function currentSourceSha256(): Promise<string> {
-  const [template, renderer] = await Promise.all([
-    readFile(templatePath),
-    readFile(rendererPath),
-  ]);
-  return sourceDigest(template, renderer);
-}
-
-async function checkGeneratedImage() {
-  const [manifestSource, image, expectedSourceSha256] = await Promise.all([
+async function checkGeneratedImage(expectedSourceSha256: string) {
+  const [manifestSource, image] = await Promise.all([
     readFile(manifestPath, "utf8"),
     readFile(imagePath),
-    currentSourceSha256(),
   ]);
   const manifest = JSON.parse(manifestSource) as OgImageManifest;
   const dimensions = pngDimensions(image);
@@ -97,7 +89,7 @@ async function checkGeneratedImage() {
   console.log("Open Graph image is current.");
 }
 
-async function renderImage() {
+async function renderImage(html: string, sourceSha256: string) {
   const browser = await chromium.launch({ headless: true });
   try {
     const context = await browser.newContext({
@@ -108,7 +100,7 @@ async function renderImage() {
       viewport: { width, height },
     });
     const page = await context.newPage();
-    await page.goto(pathToFileURL(templatePath).href, { waitUntil: "load" });
+    await page.setContent(html);
     await page.evaluate(async () => {
       await document.fonts.ready;
     });
@@ -135,7 +127,7 @@ async function renderImage() {
       schemaVersion: 1,
       width,
       height,
-      sourceSha256: await currentSourceSha256(),
+      sourceSha256,
       imageSha256: sha256(image),
     };
 
@@ -150,8 +142,10 @@ async function renderImage() {
   }
 }
 
+const html = socialImageHtml(await readFile(templatePath, "utf8"));
+const sourceSha256 = sourceDigest(html, await readFile(rendererPath));
 if (checkOnly) {
-  await checkGeneratedImage();
+  await checkGeneratedImage(sourceSha256);
 } else {
-  await renderImage();
+  await renderImage(html, sourceSha256);
 }

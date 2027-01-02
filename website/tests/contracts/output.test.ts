@@ -1,10 +1,12 @@
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
+import { parse } from "parse5";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { CATALOG_CATEGORIES, CATALOG_ENTRIES } from "../../src/data/catalog-search.js";
 import { DISCLAIMER } from "../../src/data/publication.js";
 import { LICENSE_URL, REPOSITORY_URL } from "../../src/data/repository.js";
+import { socialImageHtml } from "../../src/data/social-image.js";
 import { standaloneSchema, toolPageId } from "../../src/data/tool-catalog.js";
 import {
   CANONICAL_WEBSITE_ORIGIN,
@@ -16,6 +18,7 @@ import {
   SOCIAL_IMAGE_ALT,
   THEME_COLOR,
   TOOL_CATALOG,
+  TOOL_ROUTES,
 } from "../support/site.js";
 import {
   anchorHrefs,
@@ -265,6 +268,7 @@ describe("SEO and machine-readable publication output", () => {
     expect(metadataContent(document, "property", "og:image:width")).toEqual(["1200"]);
     expect(metadataContent(document, "property", "og:image:height")).toEqual(["630"]);
     expect(metadataContent(document, "property", "og:image:alt")).toEqual([SOCIAL_IMAGE_ALT]);
+    expect(metadataContent(document, "name", "twitter:image:alt")).toEqual([SOCIAL_IMAGE_ALT]);
 
     const structuredData = findByAttribute(document, "script", "type", "application/ld+json");
     expect(structuredData).toHaveLength(1);
@@ -292,6 +296,9 @@ describe("SEO and machine-readable publication output", () => {
     expect(template).toContain("--og-accent: #047857;");
     expect(template).toContain("komodo-mcp");
     expect(template).not.toMatch(/trello|simplelogin|#0052cc/i);
+    const card = parse(socialImageHtml(template));
+    const proof = required(findByAttribute(card, "div", "class", "proof")[0], "social card footer");
+    expect(normalizedText(proof)).toBe(`${TOOL_ROUTES.length} tools • stdio • Streamable HTTP`);
   });
 
   it("publishes robots, sitemap, and llms.txt from canonical routes", async () => {
