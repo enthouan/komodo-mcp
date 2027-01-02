@@ -6,11 +6,11 @@ import { OPERATOR_GUIDE_GROUPS } from "./src/data/operator-guides.js";
 import { CANONICAL_WEBSITE_URL, checkPagesPublication } from "./src/data/publication.js";
 import { PRIMARY_GROUPS, PRIMARY_ROUTES } from "./src/data/routes.js";
 import { REPOSITORY_URL } from "./src/data/repository.js";
+import { SOCIAL_IMAGE_ALT } from "./src/data/social-image.js";
 
 checkPagesPublication(process.env);
 
 const THEME_COLOR = "#047857";
-const SOCIAL_IMAGE_ALT = "komodo-mcp — independent, self-hosted Rust MCP server for Komodo";
 const socialImageUrl = new URL("social-card.png", CANONICAL_WEBSITE_URL).href;
 /** @type {Array<{ tag: "meta"; attrs: Record<string, string> }>} */
 const socialImageHead = [
